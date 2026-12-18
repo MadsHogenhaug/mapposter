@@ -1,0 +1,76 @@
+# mapposter
+
+Command-line tool (`poster`) and local web page (`poster-web`) that make print-ready
+map posters of any place from OpenStreetMap data. Started as a one-off Hainzenberg
+poster script (`hainzenberg_poster.py`, kept for reference); now a general tool.
+Usage, options and setup: see README.md.
+
+## Rules
+
+- **Personal project.** The only remote is the owner's personal GitHub
+  (`origin` = github.com/MadsHogenhaug/mapposter, **public**: everything committed
+  is visible to anyone, so keep personal and work details out). Pushes go over SSH with a
+  key used by this repo only (`core.sshCommand` in the repo's local git config). Never
+  push with, or add, any other account or remote, and don't use the `gh` CLI here: it
+  may be signed in to a different account. Commits use a repo-local identity with no
+  email (`git config --local`); keep it that way.
+- Code, help text and docs are in English.
+
+## Structure
+
+- `mapposter/core.py`: `make_poster()`, the whole flow (lookup -> orientation -> frame ->
+  layer selection -> fetch -> render), shared by the CLI and the web page. User errors
+  raise `PosterError`; progress goes to a `log` callback.
+- `mapposter/cli.py`: the `poster` command; parses arguments, calls `make_poster`.
+- `mapposter/web.py` + `web.html`: `poster-web`, a standard-library HTTP server on
+  127.0.0.1:8765. `POST /api/render` validates (`poster_args`) and queues a job; one
+  worker thread renders jobs in turn (osmnx/matplotlib aren't thread-safe); the page
+  polls `GET /api/jobs/<id>`; files are served from `out/web/` by safe name only.
+  `GROUPS`/`LABELS` in web.py decide how layers appear on the page; a new layer must
+  be added to `GROUPS` (a test checks this).
+- `mapposter/area.py`: Nominatim lookup (`ox.geocode_to_gdf`), default title/subtitle,
+  the `Frame` (projected UTM rectangle) and how it is chosen (`make_frame`).
+- `mapposter/layers.py`: palette, the `Layer` registry (`LAYERS`), custom drawing for
+  waterways/roads/pistes/lifts, `THEMES`, `select_layers`.
+- `mapposter/render.py`: page layout, one combined Overpass fetch split per layer,
+  drawing, text block, legend, saving.
+- `mapposter/overpass.py`: replaces osmnx's `_overpass._overpass_request` (via
+  `install()`, called in render.py) with fallback across public servers. osmnx's own
+  version retries a busy server every 55 s forever; this one checks the cache for every
+  server, skips busy/broken servers at once (429/502/503/504, HTML error pages, error
+  remarks, timeouts), pauses only after all fail, gives up after 3 rounds
+  (`ServersBusy` -> `PosterError`). Relies on an osmnx private function: re-check it
+  when upgrading osmnx.
+- `mapposter/sea.py`: sea polygons from coastline lines (land left, water right;
+  pieces of the frame are classified by votes from both sides of every segment).
+- `tests/`: pure logic and request validation only, no network. Run `pytest`.
+
+## Decisions
+
+- osmnx 2.x + matplotlib directly; prettymaps was rejected (old numpy pin, heavy deps).
+- Everything is fetched with `features_from_polygon` in **one** request (tags merged
+  with `merge_tags`, split back with `match_tags`). Per-layer requests each waited
+  minutes for a slot on the public Overpass server. `merge_tags` sorts keys so the same
+  layers in any order make the same query, and so hit the cache.
+- Server order: overpass-api.de first (fresh data, often at capacity), then mirrors
+  (private.coffee, kumi.systems: data can be months old; maps.mail.ru: current).
+- Roads are plain OSM ways, not an osmnx road graph, so roads/paths/rail are separate
+  layers.
+- Framing fits the official boundary by default; centre + radius overrides and is the
+  fallback when there is no boundary.
+- Cache: `~/.cache/mapposter` (not `./cache`), so it works from any folder.
+
+## Adding a layer
+
+1. Add a `Layer(...)` to `_LAYER_LIST` in `layers.py`: name, description, OSM tags,
+   `"area"` or `"line"`, palette key, width, zorder. Mark it `dense=True` if it should
+   be dropped on frames over 25 km.
+2. Add its colour to `PALETTES["cream"]` if it needs a new one.
+3. For special drawing, give it `draw=` (signature `draw(ax, gdf, layer, pal, s)`;
+   `s` scales widths with poster size) and optionally `legend=`.
+4. Add it to any themes that should include it.
+5. Add it to `GROUPS` in `web.py` (and `LABELS` if its name isn't a good label).
+
+## Not done yet (ideas)
+
+Text labels on the map, contours/hillshade (needs elevation data), more palettes.

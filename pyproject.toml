@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mapposter"
+version = "0.1.0"
+description = "Print-ready map posters of any place from OpenStreetMap data"
+requires-python = ">=3.11"
+dependencies = ["osmnx>=2.0", "matplotlib>=3.8"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+poster = "mapposter.cli:main"
+poster-web = "mapposter.web:main"
+
+[tool.setuptools]
+packages = ["mapposter"]
+
+[tool.setuptools.package-data]
+mapposter = ["web.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

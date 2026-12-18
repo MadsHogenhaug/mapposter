@@ -1,0 +1,218 @@
+# mapposter
+
+Print-ready map posters of any place, from OpenStreetMap data. Pick a spot (or a
+place name), say what you want on the map (forest, ski slopes, sea, roads, ...)
+and it writes a 300 dpi PNG and a vector PDF. Send the PDF to the printer.
+
+Two ways to use it:
+
+- **A web page** on your own computer: fill in coordinates, a radius and tick what
+  to show. Start it with `poster-web`.
+- **A command**: `poster "Hainzenberg, Tirol, Österreich" --theme ski`.
+
+## Setup
+
+You need **Python 3.11 or newer** (3.13 recommended) and **git**. Everything else
+is installed into a folder inside the project (`.venv`), so nothing touches the rest
+of your computer.
+
+No GitHub account is needed to download it. If you'd rather not use git at all,
+click **Code → Download ZIP** on the GitHub page, unzip it, and run the commands
+below from inside the unzipped folder (skipping `git clone` and `cd mapposter`).
+
+### macOS
+
+1. Install Python and git, if you don't have them. With [Homebrew](https://brew.sh):
+
+   ```bash
+   brew install python git
+   ```
+
+   (Or the installer from [python.org](https://www.python.org/downloads/macos/).)
+
+2. Get the code and install (in Terminal):
+
+   ```bash
+   git clone https://github.com/MadsHogenhaug/mapposter.git
+   cd mapposter
+   python3 -m venv .venv
+   .venv/bin/pip install -e .
+   ```
+
+3. Start the web page and open it:
+
+   ```bash
+   .venv/bin/poster-web
+   open http://localhost:8765
+   ```
+
+   Stop it with `Ctrl+C`. The command line tool is `.venv/bin/poster`.
+
+### Windows
+
+1. Install Python and git, if you don't have them (in PowerShell):
+
+   ```powershell
+   winget install Python.Python.3.13 Git.Git
+   ```
+
+   Then close and reopen PowerShell so it finds them. (Or use the installer from
+   [python.org](https://www.python.org/downloads/windows/) and tick
+   *Add python.exe to PATH*.)
+
+2. Get the code and install:
+
+   ```powershell
+   git clone https://github.com/MadsHogenhaug/mapposter.git
+   cd mapposter
+   py -m venv .venv
+   .venv\Scripts\pip install -e .
+   ```
+
+3. Start the web page, then open http://localhost:8765 in your browser:
+
+   ```powershell
+   .venv\Scripts\poster-web
+   ```
+
+   Stop it with `Ctrl+C`. The command line tool is `.venv\Scripts\poster`.
+
+### Linux / WSL
+
+```bash
+git clone https://github.com/MadsHogenhaug/mapposter.git
+cd mapposter
+python3 -m venv .venv            # on Ubuntu you may first need: sudo apt install python3-venv
+.venv/bin/pip install -e .
+.venv/bin/poster-web             # then open http://localhost:8765
+```
+
+On WSL, a browser in Windows reaches the page at http://localhost:8765 too.
+
+### Updating later
+
+```bash
+git pull
+.venv/bin/pip install -e .        # Windows: .venv\Scripts\pip install -e .
+```
+
+(If you activate the environment first, with `source .venv/bin/activate` on
+macOS/Linux or `.venv\Scripts\Activate.ps1` on Windows, you can type just `poster`
+and `poster-web`.)
+
+## The web page
+
+```bash
+poster-web            # then open http://localhost:8765
+```
+
+A form for the same tool: coordinates (paste `47.2182, 11.9000` straight from
+Google Maps into either box), a radius, what to show (tick boxes, or start from a
+theme), title, size, orientation, an optional marker, and preview or print
+quality. It shows progress while the map data downloads, then the poster with
+links to the PNG and PDF. Files are saved in `out/web/` in the project folder.
+
+- It remembers your last inputs.
+- It listens on 127.0.0.1 only, so other machines can't reach it. `--port` changes
+  the port.
+- Posters are made one at a time; a second request waits its turn.
+
+## The command line
+
+```bash
+poster "Hainzenberg, Tirol, Österreich" --theme ski --legend
+poster "Ribe, Danmark" --theme city --hide rail --size 50x70
+poster "Skagen, Danmark" --theme coast --show rail
+poster --center 47.2182 11.9000 --radius 3000 --theme ski --title Hainzenberg
+poster "Ribe, Danmark" --preview        # fast 100 dpi PNG for trying things out
+poster --list-themes
+poster --list-layers
+poster --help
+```
+
+### What goes on the map
+
+Pick a **theme**, then adjust with `--show` and `--hide` (comma-separated,
+repeatable). The map shows the theme's layers, plus `--show`, minus `--hide`.
+
+| Theme     | Layers |
+|-----------|--------|
+| `default` | forest, meadow, water, waterways, roads, buildings |
+| `ski`     | default + rock, glacier, paths, pistes, lifts |
+| `city`    | parks, water, waterways, roads, rail, buildings |
+| `hiking`  | forest, meadow, rock, glacier, water, waterways, paths (drawn heavier), roads |
+| `coast`   | sea, beach, forest, meadow, water, waterways, roads, buildings |
+| `minimal` | roads, water, waterways |
+
+Layers: `sea`, `meadow`, `farmland`, `parks`, `forest`, `wetland`, `beach`,
+`rock`, `glacier`, `water`, `waterways`, `paths`, `roads`, `rail`, `pistes`
+(coloured by difficulty), `buildings`, `lifts` (with stations), `boundary`
+(dashed outline of the area). `poster --list-layers` describes each.
+
+`--legend` adds a key for pistes and lifts.
+
+### Framing
+
+- Given a place name, the map is fitted to the place's **official boundary**
+  (municipality, island...), with 8% padding (`--pad`), stretched to the poster's
+  proportions. The surroundings are still drawn.
+- `--orientation auto` (default) turns the poster to landscape when the boundary is
+  clearly wider than tall.
+- `--center LAT LON` and/or `--radius M` override this: the map is that point plus
+  that half-width. Places with no boundary (many towns, a hamlet, an address) or a
+  tiny one (a square) fall back to the point + 3000 m.
+- The lookup prints what it matched and an OpenStreetMap link. If it matched the
+  wrong place, be more specific (`"Ribe, Danmark"`) or pick another match with
+  `--result N`.
+- Frames over 25 km wide leave out buildings and paths (they get dense and slow);
+  name them in `--show` to keep them.
+
+### Text and page
+
+Title defaults to the place name, subtitle to region · country from the lookup
+(in English). Override with `--title` / `--subtitle`; `--no-coords` drops the
+coordinates line. Sizes: `A4`, `A3`, `30x40` (default), `40x50`, `50x70`.
+`--font` picks an installed font. Files go to `out/<title>_<size>.png|pdf`
+unless `--out` says otherwise.
+
+## Speed and map data servers
+
+All layers are fetched in one request to a public Overpass server (OpenStreetMap's
+query service). A new area usually takes from under a minute to a few minutes.
+
+The tool tries several servers in turn: the main one (overpass-api.de, freshest
+data) first, then mirrors. A busy or broken server is skipped at once; only when
+all of them fail does it wait (20 s, then 60 s) and try again, and after three
+rounds it gives up with the reasons. The log says which server answered and how
+current its data is: some mirrors lag by months.
+
+To use other servers, set `MAPPOSTER_OVERPASS` to a comma-separated list before
+starting:
+
+```bash
+export MAPPOSTER_OVERPASS="https://a.example/api,https://b.example/api"     # macOS / Linux
+```
+
+```powershell
+$env:MAPPOSTER_OVERPASS = "https://a.example/api,https://b.example/api"     # Windows
+```
+
+Responses are cached in `.cache/mapposter` in your home folder, whichever server
+they came from. Re-running with the same place, layers, size and orientation (e.g.
+to change the title, font, legend or marker) skips the download. Changing layers,
+size, orientation, padding or radius asks for a different area or different data,
+so it downloads again. Use preview quality while trying things out.
+
+## Tests
+
+```bash
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest
+```
+
+Tests cover the pure logic (framing, layer selection, text defaults, tag
+splitting, sea cutting, server fallback, web request checks) and never touch the
+network.
+
+Map data © OpenStreetMap contributors, available under the
+[Open Database License](https://www.openstreetmap.org/copyright).

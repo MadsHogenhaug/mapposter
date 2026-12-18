@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map poster</title>
+<style>
+  :root {
+    --bg: #F3EFE7; --panel: #FBF9F5; --ink: #2B2925; --muted: #6E6A64;
+    --line: #DDD7CC; --accent: #3D6FB6; --accent-ink: #fff; --error: #A8362C;
+    --forest: #C3CDB0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { display: grid; grid-template-columns: minmax(340px, 420px) 1fr; min-height: 100vh; }
+  form { background: var(--panel); border-right: 1px solid var(--line);
+         padding: 24px 24px 32px; overflow-y: auto; max-height: 100vh; }
+  h1 { font-size: 13px; letter-spacing: .32em; text-transform: uppercase; font-weight: 600;
+       margin: 0 0 20px; }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 16px 0 14px; }
+  legend { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+           padding: 0 0 8px; font-weight: 600; }
+  label { display: block; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px;
+    background: #fff; color: var(--ink); font: inherit; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+  .radius { display: grid; grid-template-columns: 1fr 96px; gap: 10px; align-items: center; margin-top: 10px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .presets button { border: 1px solid var(--line); background: #fff; border-radius: 999px;
+                    padding: 3px 11px; font: inherit; font-size: 12px; cursor: pointer; color: var(--ink); }
+  .presets button:hover { border-color: var(--ink); }
+  .group { margin-bottom: 10px; }
+  .group-name { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+  .check { display: flex; gap: 7px; align-items: center; padding: 3px 0; cursor: pointer; }
+  .check input { accent-color: var(--accent); margin: 0; }
+  .inline { display: flex; gap: 16px; flex-wrap: wrap; }
+  .inline label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .inline input { accent-color: var(--accent); margin: 0; }
+  button.go { width: 100%; margin-top: 18px; padding: 11px; border: 0; border-radius: 8px;
+              background: var(--ink); color: #fff; font: inherit; font-weight: 600;
+              letter-spacing: .04em; cursor: pointer; }
+  button.go:disabled { opacity: .5; cursor: progress; }
+  .error { color: var(--error); margin: 10px 0 0; min-height: 1em; }
+
+  section.result { padding: 28px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .status { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .status strong { font-weight: 600; }
+  .status .time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .log { background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+         padding: 10px 12px; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+         color: var(--muted); white-space: pre-wrap; max-height: 160px; overflow-y: auto; margin: 0; }
+  .poster { flex: 1; display: flex; align-items: flex-start; justify-content: center; min-height: 0; }
+  .poster img { max-width: 100%; max-height: calc(100vh - 210px); box-shadow: 0 2px 14px rgba(0,0,0,.12);
+                background: #fff; }
+  .empty { margin: auto; text-align: center; color: var(--muted); max-width: 340px; }
+  .empty .frame { width: 150px; height: 200px; margin: 0 auto 16px; border: 1px solid var(--line);
+                  background: linear-gradient(160deg, var(--forest) 0 45%, var(--bg) 45% 100%); opacity: .7; }
+  .downloads { display: flex; gap: 10px; }
+  .downloads a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .downloads a:hover { text-decoration: underline; }
+  @media (max-width: 820px) { main { grid-template-columns: 1fr; } form { max-height: none; border-right: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <form id="form" autocomplete="off">
+    <h1>Map poster</h1>
+
+    <fieldset>
+      <legend>Where</legend>
+      <div class="row">
+        <label class="field"><span>Latitude</span>
+          <input type="number" id="lat" step="any" min="-90" max="90" required placeholder="47.2182"></label>
+        <label class="field"><span>Longitude</span>
+          <input type="number" id="lon" step="any" min="-180" max="180" required placeholder="11.9000"></label>
+      </div>
+      <p class="hint">Paste "47.2182, 11.9000" into either box. Right-click a spot in Google Maps to copy its coordinates.</p>
+      <div class="field" style="margin-top:12px"><span>Radius: half the map's width</span></div>
+      <div class="radius">
+        <input type="range" id="radiusRange" min="500" max="20000" step="250" value="3000">
+        <label class="field"><input type="number" id="radius" step="50" value="3000" required></label>
+      </div>
+      <p class="hint" id="radiusHint"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>What to show</legend>
+      <div class="presets" id="presets"></div>
+      <div id="groups"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Text</legend>
+      <label class="field"><span>Title</span><input type="text" id="title" maxlength="60" placeholder="HAINZENBERG"></label>
+      <label class="field" style="margin-top:8px"><span>Subtitle</span><input type="text" id="subtitle" maxlength="80" placeholder="ZILLERTAL · TIROL"></label>
+      <div class="inline" style="margin-top:10px">
+        <label><input type="checkbox" id="coords" checked> Coordinates line</label>
+        <label><input type="checkbox" id="legend"> Legend for slopes and lifts</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Page</legend>
+      <div class="row">
+        <label class="field"><span>Size (cm)</span><select id="size"></select></label>
+        <label class="field"><span>Orientation</span>
+          <select id="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+      </div>
+      <div class="field" style="margin-top:12px"><span>Marker (optional), e.g. at a hotel</span></div>
+      <div class="row">
+        <input type="number" id="marker_lat" step="any" placeholder="Latitude">
+        <input type="number" id="marker_lon" step="any" placeholder="Longitude">
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Quality</legend>
+      <div class="inline">
+        <label><input type="radio" name="quality" value="preview" checked> Preview (fast, 100 dpi)</label>
+        <label><input type="radio" name="quality" value="print"> Print (300 dpi PNG + PDF)</label>
+      </div>
+    </fieldset>
+
+    <button class="go" id="go" type="submit">Make poster</button>
+    <p class="error" id="error" role="alert"></p>
+  </form>
+
+  <section class="result">
+    <div class="status" id="status" hidden>
+      <strong id="statusText"></strong><span class="time" id="statusTime"></span>
+    </div>
+    <pre class="log" id="log" hidden></pre>
+    <div class="downloads" id="downloads"></div>
+    <div class="poster" id="poster">
+      <div class="empty">
+        <div class="frame"></div>
+        Fill in a point and what to show, then make a poster.<br>
+        Fetching map data can take a few minutes; the same area and layers are fast the second time.
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const FIELDS = ["lat", "lon", "radius", "title", "subtitle", "size", "orientation", "marker_lat", "marker_lon"];
+let pollTimer = null;
+
+async function init() {
+  const opts = await (await fetch("/api/options")).json();
+
+  $("size").innerHTML = opts.sizes.map(s => `<option>${s}</option>`).join("");
+  $("size").value = "30x40";
+  $("radius").min = opts.radius[0]; $("radius").max = opts.radius[1];
+
+  $("groups").innerHTML = opts.groups.map(g => `
+    <div class="group"><div class="group-name">${g.name}</div><div class="checks">
+      ${g.layers.map(l => `<label class="check" title="${l.description}">
+        <input type="checkbox" name="layer" value="${l.name}"> ${l.label}</label>`).join("")}
+    </div></div>`).join("");
+
+  $("presets").innerHTML = Object.keys(opts.themes)
+    .map(t => `<button type="button" data-theme="${t}">${t}</button>`).join("") +
+    `<button type="button" data-theme="">clear</button>`;
+  $("presets").addEventListener("click", e => {
+    const t = e.target.dataset.theme;
+    if (t === undefined) return;
+    const on = new Set(opts.themes[t] || []);
+    document.querySelectorAll("input[name=layer]").forEach(c => c.checked = on.has(c.value));
+    save();
+  });
+
+  restore(opts);
+  syncRadius("number");
+  document.querySelectorAll("input, select").forEach(el => el.addEventListener("change", save));
+}
+
+// --- remember the last inputs in this browser -----------------------------------
+function save() {
+  const state = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
+  state.layers = checkedLayers();
+  state.coords = $("coords").checked; state.legend = $("legend").checked;
+  state.quality = document.querySelector("input[name=quality]:checked").value;
+  localStorage.setItem("poster", JSON.stringify(state));
+}
+function restore(opts) {
+  let state = null;
+  try { state = JSON.parse(localStorage.getItem("poster")); } catch {}
+  if (!state) {   // first visit: Hainzenberg ski poster
+    state = { lat: "47.2182", lon: "11.9000", radius: "3000", title: "Hainzenberg",
+              subtitle: "Zillertal · Tirol", layers: opts.themes.ski, coords: true, legend: true };
+  }
+  FIELDS.forEach(f => { if (state[f] !== undefined && state[f] !== null) $(f).value = state[f]; });
+  const on = new Set(state.layers || []);
+  document.querySelectorAll("input[name=layer]").forEach(c => c.checked = on.has(c.value));
+  $("coords").checked = state.coords !== false; $("legend").checked = !!state.legend;
+  const q = document.querySelector(`input[name=quality][value=${state.quality || "preview"}]`);
+  if (q) q.checked = true;
+}
+
+// --- coordinates: accept "lat, lon" pasted into either box -------------------------
+["lat", "lon"].forEach(id => $(id).addEventListener("paste", e => {
+  const text = (e.clipboardData || window.clipboardData).getData("text");
+  const m = text.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return;
+  e.preventDefault();
+  $("lat").value = m[1]; $("lon").value = m[2];
+  save();
+}));
+
+// --- radius slider and number box stay in step ---------------------------------------
+function syncRadius(from) {
+  if (from === "range") $("radius").value = $("radiusRange").value;
+  else $("radiusRange").value = Math.min(Math.max($("radius").value, 500), 20000);
+  const km = $("radius").value * 2 / 1000;
+  $("radiusHint").textContent = `Map about ${km.toFixed(km < 10 ? 1 : 0)} km wide.` +
+    (km > 25 ? " That's big: buildings and paths make it very slow, so untick them if you can." : "");
+}
+$("radiusRange").addEventListener("input", () => syncRadius("range"));
+$("radius").addEventListener("input", () => syncRadius("number"));
+
+function checkedLayers() {
+  return [...document.querySelectorAll("input[name=layer]:checked")].map(c => c.value);
+}
+
+// --- make a poster -------------------------------------------------------------------
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("error").textContent = "";
+  const body = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
+  body.layers = checkedLayers();
+  body.coords = $("coords").checked; body.legend = $("legend").checked;
+  body.quality = document.querySelector("input[name=quality]:checked").value;
+  if (!body.layers.length) { $("error").textContent = "Tick at least one thing to show."; return; }
+
+  $("go").disabled = true;
+  const res = await fetch("/api/render", { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) { $("error").textContent = data.error; $("go").disabled = false; return; }
+  save();
+  $("status").hidden = false; $("log").hidden = false; $("downloads").innerHTML = "";
+  poll(data.job);
+});
+
+async function poll(job) {
+  clearTimeout(pollTimer);
+  const res = await fetch(`/api/jobs/${job}`);
+  const j = await res.json();
+  const mins = Math.floor(j.elapsed / 60), secs = String(j.elapsed % 60).padStart(2, "0");
+  $("statusTime").textContent = j.elapsed ? `${mins}:${secs}` : "";
+  $("log").textContent = j.log.join("\n");
+  $("log").scrollTop = $("log").scrollHeight;
+
+  if (j.status === "queued") {
+    $("statusText").textContent = j.ahead ? `Waiting: ${j.ahead} poster(s) ahead` : "Starting ...";
+  } else if (j.status === "running") {
+    $("statusText").textContent = "Working ...";
+  }
+  if (j.status === "queued" || j.status === "running") {
+    pollTimer = setTimeout(() => poll(job), 1500);
+    return;
+  }
+  $("go").disabled = false;
+  if (j.status === "error") {
+    $("statusText").textContent = "Something went wrong";
+    $("error").textContent = j.error;
+    return;
+  }
+  $("statusText").textContent = "Done";
+  const png = j.files.find(f => f.name.endsWith(".png"));
+  $("poster").innerHTML = png ? `<img src="${png.url}" alt="Poster preview">` : "";
+  $("downloads").innerHTML = j.files.map(f =>
+    `<a href="${f.url}" target="_blank" rel="noopener">Open ${f.name.split(".").pop().toUpperCase()}</a>`).join("");
+}
+
+init();
+</script>
+</body>
+</html>

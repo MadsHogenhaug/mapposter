@@ -1,0 +1,29 @@
+# Exact versions the tests pass with (Python 3.12 or newer). To update: install
+# '.[dev]' in a new environment, run the tests, then pip freeze --exclude mapposter.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.69.1
+geopandas==1.2.1
+idna==3.22
+iniconfig==2.3.1
+kiwisolver==1.5.1
+matplotlib==3.11.2
+networkx==3.7
+numpy==2.5.5
+osmnx==2.2.0
+packaging==26.4
+pandas==3.1.2
+pillow==13.0.0
+pluggy==1.7.0
+Pygments==2.21.1
+pyogrio==0.13.0
+pyparsing==3.3.4
+pyproj==3.8.0
+pytest==9.2.0
+python-dateutil==4.0.0
+requests==2.34.2
+shapely==2.2.0
+tzdata==2026.6
+urllib3==2.8.1

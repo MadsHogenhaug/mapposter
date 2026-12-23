@@ -17,7 +17,13 @@ from shapely.geometry import Point, box
 
 DEFAULT_RADIUS = 3000      # metres, half the map width, when there is no boundary
 LARGE_FRAME_M = 25_000     # wider than this: dense layers are dropped
+MAX_FRAME_M = 150_000      # longest side; bigger maps take too much data and memory
+MIN_LAT, MAX_LAT = -80, 84 # UTM, the map projection used, stops here
 MIN_BOUNDARY_M = 1_000     # boundaries smaller than this get centre + radius instead
+
+
+class UnsupportedPlace(ValueError):
+    """A place or size this tool can't draw."""
 
 
 @dataclass
@@ -125,6 +131,9 @@ def center_bounds(cx, cy, radius, aspect):
 
 
 def utm_crs(lat, lon):
+    if not MIN_LAT <= lat <= MAX_LAT:
+        raise UnsupportedPlace(f"That is too close to the pole: the latitude must be "
+                               f"between {MIN_LAT} and {MAX_LAT}.")
     return gpd.GeoSeries([Point(lon, lat)], crs="EPSG:4326").estimate_utm_crs()
 
 
@@ -134,6 +143,19 @@ def boundary_shape(area):
         return "portrait"
     b = area.boundary.to_crs(utm_crs(area.lat, area.lon)).total_bounds
     return "landscape" if (b[2] - b[0]) > 1.15 * (b[3] - b[1]) else "portrait"
+
+
+def check_frame(frame):
+    """Raise UnsupportedPlace for a frame that can't be fetched sensibly."""
+    longest = max(frame.width, frame.height)
+    if longest > MAX_FRAME_M:
+        raise UnsupportedPlace(f"The map would be {longest / 1000:.0f} km on its longest side; "
+                               f"the limit is {MAX_FRAME_M / 1000:.0f} km. Use a smaller radius, "
+                               "or a centre point and a radius.")
+    west, _, east, _ = frame.polygon_wgs84().bounds
+    if east - west > 180:   # it wraps, and would ask for a strip around the whole world
+        raise UnsupportedPlace("The map crosses the 180° line in the Pacific, which isn't "
+                               "supported. Move the centre or use a smaller radius.")
 
 
 def make_frame(area, aspect, center=None, radius=None, pad=0.08):

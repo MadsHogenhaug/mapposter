@@ -35,6 +35,7 @@
   .presets button { border: 1px solid var(--line); background: #fff; border-radius: 999px;
                     padding: 3px 11px; font: inherit; font-size: 12px; cursor: pointer; color: var(--ink); }
   .presets button:hover { border-color: var(--ink); }
+  .presets button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
   .group { margin-bottom: 10px; }
   .group-name { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
   .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
@@ -77,7 +78,7 @@
       <legend>Where</legend>
       <div class="row">
         <label class="field"><span>Latitude</span>
-          <input type="number" id="lat" step="any" min="-90" max="90" required placeholder="47.2182"></label>
+          <input type="number" id="lat" step="any" min="-80" max="84" required placeholder="47.2182"></label>
         <label class="field"><span>Longitude</span>
           <input type="number" id="lon" step="any" min="-180" max="180" required placeholder="11.9000"></label>
       </div>
@@ -152,6 +153,7 @@
 const $ = id => document.getElementById(id);
 const FIELDS = ["lat", "lon", "radius", "title", "subtitle", "size", "orientation", "marker_lat", "marker_lon"];
 let pollTimer = null;
+let theme = "";   // the last theme clicked: it also decides how some layers look
 
 async function init() {
   const opts = await (await fetch("/api/options")).json();
@@ -174,6 +176,7 @@ async function init() {
     if (t === undefined) return;
     const on = new Set(opts.themes[t] || []);
     document.querySelectorAll("input[name=layer]").forEach(c => c.checked = on.has(c.value));
+    setTheme(t);
     save();
   });
 
@@ -185,7 +188,7 @@ async function init() {
 // --- remember the last inputs in this browser -----------------------------------
 function save() {
   const state = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
-  state.layers = checkedLayers();
+  state.layers = checkedLayers(); state.theme = theme;
   state.coords = $("coords").checked; state.legend = $("legend").checked;
   state.quality = document.querySelector("input[name=quality]:checked").value;
   localStorage.setItem("poster", JSON.stringify(state));
@@ -195,9 +198,10 @@ function restore(opts) {
   try { state = JSON.parse(localStorage.getItem("poster")); } catch {}
   if (!state) {   // first visit: Hainzenberg ski poster
     state = { lat: "47.2182", lon: "11.9000", radius: "3000", title: "Hainzenberg",
-              subtitle: "Zillertal · Tirol", layers: opts.themes.ski, coords: true, legend: true };
+              subtitle: "Zillertal · Tirol", layers: opts.themes.ski, theme: "ski", coords: true, legend: true };
   }
   FIELDS.forEach(f => { if (state[f] !== undefined && state[f] !== null) $(f).value = state[f]; });
+  setTheme(state.theme in opts.themes ? state.theme : "");
   const on = new Set(state.layers || []);
   document.querySelectorAll("input[name=layer]").forEach(c => c.checked = on.has(c.value));
   $("coords").checked = state.coords !== false; $("legend").checked = !!state.legend;
@@ -221,11 +225,16 @@ function syncRadius(from) {
   else $("radiusRange").value = Math.min(Math.max($("radius").value, 500), 20000);
   const km = $("radius").value * 2 / 1000;
   $("radiusHint").textContent = `Map about ${km.toFixed(km < 10 ? 1 : 0)} km wide.` +
-    (km > 25 ? " That's big: buildings and paths make it very slow, so untick them if you can." : "");
+    (km > 25 ? " Too big for buildings and footpaths: untick them." : "");
 }
 $("radiusRange").addEventListener("input", () => syncRadius("range"));
 $("radius").addEventListener("input", () => syncRadius("number"));
 
+function setTheme(name) {
+  theme = name;
+  document.querySelectorAll("#presets button").forEach(b =>
+    b.setAttribute("aria-pressed", String(!!name && b.dataset.theme === name)));
+}
 function checkedLayers() {
   return [...document.querySelectorAll("input[name=layer]:checked")].map(c => c.value);
 }
@@ -235,7 +244,7 @@ $("form").addEventListener("submit", async e => {
   e.preventDefault();
   $("error").textContent = "";
   const body = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
-  body.layers = checkedLayers();
+  body.layers = checkedLayers(); body.theme = theme;
   body.coords = $("coords").checked; body.legend = $("legend").checked;
   body.quality = document.querySelector("input[name=quality]:checked").value;
   if (!body.layers.length) { $("error").textContent = "Tick at least one thing to show."; return; }

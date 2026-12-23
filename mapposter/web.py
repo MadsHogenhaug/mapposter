@@ -17,7 +17,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .area import slug
+from .area import LARGE_FRAME_M, MAX_LAT, MIN_LAT, slug
 from .core import PosterError, make_poster
 from .layers import LAYERS, THEMES
 from .render import SIZES_CM
@@ -25,17 +25,19 @@ from .render import SIZES_CM
 PAGE = Path(__file__).with_name("web.html")
 OUT_DIR = Path("out/web")
 
-# How the layers are grouped on the page (every layer must appear once).
+# How the layers are grouped on the page (every layer must appear once, or be in
+# NOT_ON_PAGE).
 GROUPS = [
     ("Land", ["forest", "meadow", "farmland", "parks", "wetland", "beach", "rock", "glacier"]),
     ("Water", ["sea", "water", "waterways"]),
     ("Getting around", ["roads", "paths", "rail"]),
-    ("Built", ["buildings", "boundary"]),
+    ("Built", ["buildings"]),
     ("Skiing", ["pistes", "lifts"]),
 ]
+NOT_ON_PAGE = {"boundary"}   # needs a place name, and the page only has coordinates
 LABELS = {
     "sea": "Sea / ocean", "waterways": "Rivers & streams", "water": "Lakes",
-    "pistes": "Ski slopes", "lifts": "Ski lifts", "boundary": "Area outline",
+    "pistes": "Ski slopes", "lifts": "Ski lifts",
 }
 
 MIN_RADIUS, MAX_RADIUS = 200, 50_000
@@ -74,7 +76,7 @@ def _number(body, key, lo, hi, required=True):
 
 def poster_args(body):
     """Validate the page's JSON request and turn it into make_poster arguments."""
-    lat = _number(body, "lat", -90, 90)
+    lat = _number(body, "lat", MIN_LAT, MAX_LAT)
     lon = _number(body, "lon", -180, 180)
     radius = _number(body, "radius", MIN_RADIUS, MAX_RADIUS)
     layers = body.get("layers") or []
@@ -82,9 +84,16 @@ def poster_args(body):
         raise PosterError("layers must be a list of names")
     if not layers:
         raise PosterError("Pick at least one thing to show")
-    unknown = [n for n in layers if n not in LAYERS]
+    unknown = [n for n in layers if n not in LAYERS or n in NOT_ON_PAGE]
     if unknown:
         raise PosterError(f"Unknown layer(s): {', '.join(unknown)}")
+    dense = [LABELS.get(n, n).lower() for n in layers if LAYERS[n].dense]
+    if 2 * radius > LARGE_FRAME_M and dense:
+        raise PosterError(f"The map is over {LARGE_FRAME_M / 1000:.0f} km wide, too big to show "
+                          f"{' and '.join(dense)}. Untick them, or use a smaller radius.")
+    theme = body.get("theme") or "default"
+    if not isinstance(theme, str) or theme not in THEMES:
+        raise PosterError(f"theme must be one of {', '.join(THEMES)}")
     size = body.get("size", "30x40")
     if size not in SIZES_CM:
         raise PosterError(f"size must be one of {', '.join(SIZES_CM)}")
@@ -98,7 +107,7 @@ def poster_args(body):
 
     title = str(body.get("title", "")).strip()[:60]
     subtitle = str(body.get("subtitle", "")).strip()[:80]
-    return dict(center=(lat, lon), radius=radius, only=layers, size=size,
+    return dict(center=(lat, lon), radius=radius, only=layers, theme=theme, size=size,
                 orientation=orientation, title=title, subtitle=subtitle,
                 no_coords=not body.get("coords", True), legend=bool(body.get("legend")),
                 marker=marker, preview=body.get("quality", "preview") != "print")

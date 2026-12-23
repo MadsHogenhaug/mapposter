@@ -69,6 +69,16 @@ def test_layout_portrait_and_landscape():
     assert rect[0] * 40 == pytest.approx(0.07 * 30)
 
 
+@pytest.mark.parametrize("lat, lon, radius, message", [
+    (85, 20, 3000, "too close to the pole"), (-90, 0, 3000, "too close to the pole"),
+    (-16.8, 179.99, 3000, "180° line"), (56, 10, 80_000, "the limit is 150 km"),
+])
+def test_unsupported_places(lat, lon, radius, message):
+    from mapposter.core import PosterError, make_poster
+    with pytest.raises(PosterError, match=message):
+        make_poster(center=(lat, lon), radius=radius, title="x", log=lambda line: None)
+
+
 # --- layer selection ----------------------------------------------------------
 
 def names(layers):
@@ -93,6 +103,12 @@ def test_unknown_layer_lists_valid_ones():
 def test_unknown_theme():
     with pytest.raises(ValueError, match="Valid themes"):
         select_layers("nope")
+
+
+def test_themes_with_water_include_the_sea():
+    # OSM has the open sea only as coastline: without it a harbour stays blank
+    for name, theme in THEMES.items():
+        assert "sea" in theme.layers or name == "ski"
 
 
 def test_theme_override_applies():
@@ -184,6 +200,13 @@ def test_island_is_land_in_open_sea():
     island = Point(5, 5).buffer(2, quad_segs=8).area
     assert total == pytest.approx(100 - island, rel=0.02)
     assert not any(p.contains(Point(5, 5)) for p in sea)
+
+
+def test_island_with_a_second_tag_is_land_too():
+    # osmnx turns a closed coastline that is also place=island into a Polygon
+    island = box(4, 4, 6, 6)                          # counter-clockwise, as in OSM
+    coast = LineString([(-1, 9), (11, 9)])            # sea below, land above
+    assert sea_area([coast, island]) == pytest.approx(90 - 4)
 
 
 def test_coast_in_several_pieces():

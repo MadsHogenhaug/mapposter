@@ -12,9 +12,11 @@ import math
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, MultiLineString
+from shapely.geometry import LineString, MultiLineString, Polygon
 from shapely.ops import polygonize, unary_union
 
+# An island way with a second tag (place=island) reaches us as a filled Polygon.
+COAST_TYPES = (LineString, MultiLineString, Polygon)
 EPS = 0.5  # metres: how far beside the line the vote points sit
 
 
@@ -45,8 +47,9 @@ def vote_points(lines):
 def sea_polygons(coastlines, frame_box):
     """Sea pieces of `frame_box` (a shapely Polygon) given coastline geometries
     in the same projected CRS. Returns a list of Polygons (empty if no coast)."""
-    lines = [g for g in coastlines
-             if isinstance(g, (LineString, MultiLineString)) and g.intersects(frame_box)]
+    lines = [g.exterior if isinstance(g, Polygon) else g
+             for g in coastlines if isinstance(g, COAST_TYPES)]
+    lines = [g for g in lines if g.intersects(frame_box)]
     if not lines:
         return []
     clipped = [g.intersection(frame_box) for g in lines]

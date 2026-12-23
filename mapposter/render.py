@@ -177,6 +177,8 @@ def fetch_layers(layers, frame, boundary=None, log=print):
         subset = everything[match_tags(everything, tag_sets[layer.name])] if len(everything) \
             else _empty(frame.crs)
         if layer.name == "sea":
+            if len(subset):   # relations are built from ways and lose the coast's direction
+                subset = subset[subset.index.get_level_values("element") != "relation"]
             sea = sea_polygons(list(subset.geometry), frame.box())
             subset = gpd.GeoDataFrame(geometry=sea, crs=frame.crs)
         data[layer.name] = subset

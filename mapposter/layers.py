@@ -248,19 +248,19 @@ class Theme:
 _BASE = ("forest", "meadow", "water", "waterways", "roads", "buildings")
 
 THEMES = {
-    "default": Theme("Land cover, water, roads and buildings", _BASE),
+    "default": Theme("Land cover, water, roads and buildings", ("sea",) + _BASE),
     "ski": Theme("Mountains with pistes and lifts",
                  _BASE + ("rock", "glacier", "paths", "pistes", "lifts")),
     "city": Theme("Streets, rail, parks and buildings",
-                  ("parks", "water", "waterways", "roads", "rail", "buildings")),
+                  ("sea", "parks", "water", "waterways", "roads", "rail", "buildings")),
     "hiking": Theme("Trails first: paths drawn heavier",
-                    ("forest", "meadow", "rock", "glacier", "water", "waterways",
+                    ("sea", "forest", "meadow", "rock", "glacier", "water", "waterways",
                      "paths", "roads"),
                     overrides={"paths": {"width": 0.6, "color": "road_minor"}}),
     "coast": Theme("Sea, beaches and the land behind",
                    ("sea", "beach", "forest", "meadow", "water", "waterways",
                     "roads", "buildings")),
-    "minimal": Theme("Just roads and water", ("roads", "water", "waterways")),
+    "minimal": Theme("Just roads and water", ("roads", "sea", "water", "waterways")),
 }
 
 

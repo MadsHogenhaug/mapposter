@@ -140,6 +140,17 @@ def test_letters_the_font_lacks_are_refused_before_downloading(poster):
         poster(font="No Such Font")
 
 
+def test_marker_outside_the_map_is_refused(poster):
+    poster(marker=CENTER)
+    with pytest.raises(PosterError, match="marker is outside"):
+        poster(marker=(10.0, 100.0))
+
+
+def test_area_with_nothing_to_show_is_refused(poster):
+    with pytest.raises(PosterError, match="Nothing you picked"):
+        poster(only=["glacier", "sea"])
+
+
 def test_spaced():
     assert render.spaced("Zell am See") == "Z e l l   a m   S e e"
     assert render.spaced("Cafe\u0301") == "C a f \u00e9"           # joined into one letter

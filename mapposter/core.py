@@ -1,10 +1,13 @@
 """The poster pipeline, shared by the command line and the web page:
 lookup -> orientation -> frame -> layer selection -> fetch -> render."""
 
+from dataclasses import replace
 from pathlib import Path
 
+import geopandas as gpd
+
 from . import area as area_mod
-from .layers import LAYERS, select_layers
+from .layers import LAYERS, THEMES, select_layers
 from .overpass import ServersBusy
 from .render import Texts, coords_text, fetch_layers, layout, missing_letters, render
 
@@ -14,15 +17,18 @@ class PosterError(ValueError):
 
 
 def layers_for(theme="default", show=(), hide=(), only=None):
-    """Theme + show - hide, or exactly the layers in `only` when it is given."""
+    """Theme + show - hide, or exactly the layers in `only` when it is given.
+    Either way the theme decides how a layer looks (hiking draws paths heavier)."""
     try:
+        themed = select_layers(theme, show, hide)
         if only is not None:
             unknown = [n for n in only if n not in LAYERS]
             if unknown:
                 raise ValueError(f"Unknown layer(s): {', '.join(unknown)}. "
                                  f"Valid layers: {', '.join(LAYERS)}")
-            return [LAYERS[n] for n in dict.fromkeys(only)]
-        return select_layers(theme, show, hide)
+            looks = THEMES[theme].overrides
+            return [replace(LAYERS[n], **looks.get(n, {})) for n in dict.fromkeys(only)]
+        return themed
     except ValueError as e:
         raise PosterError(str(e)) from e
 
@@ -36,6 +42,13 @@ def check_font(texts, font):
     if missing:
         raise PosterError(f"The font {font!r} can't draw {' '.join(missing)}. "
                           "Use other letters, or a font that has them.")
+
+
+def check_marker(marker, frame):
+    lat, lon = marker
+    point = gpd.GeoSeries(gpd.points_from_xy([lon], [lat]), crs="EPSG:4326").to_crs(frame.crs)
+    if not point.iloc[0].within(frame.box()):
+        raise PosterError("The marker is outside the map. Move it, or use a bigger radius.")
 
 
 def make_poster(*, place=None, center=None, radius=None, theme="default", show=(),
@@ -63,14 +76,19 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
         log(f"  matched: {area.display_name}  ({kind})")
         log(f"  check:   {area.osm_link}")
 
-    if orientation == "auto":
-        use_boundary = area is not None and not (center or radius)
-        landscape = use_boundary and area_mod.boundary_shape(area) == "landscape"
-    else:
-        landscape = orientation == "landscape"
-    _, _, _, aspect, _ = layout(size, landscape)
-
-    frame, how = area_mod.make_frame(area, aspect, center, radius, pad)
+    try:
+        if orientation == "auto":
+            use_boundary = area is not None and not (center or radius)
+            landscape = use_boundary and area_mod.boundary_shape(area) == "landscape"
+        else:
+            landscape = orientation == "landscape"
+        _, _, _, aspect, _ = layout(size, landscape)
+        frame, how = area_mod.make_frame(area, aspect, center, radius, pad)
+        area_mod.check_frame(frame)
+    except area_mod.UnsupportedPlace as e:
+        raise PosterError(str(e)) from e
+    if marker:
+        check_marker(marker, frame)
     log(f"Map frame: {frame.width / 1000:.1f} x {frame.height / 1000:.1f} km, "
         f"{'landscape' if landscape else 'portrait'}, {how}")
 
@@ -100,6 +118,10 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
         data = fetch_layers(layers, frame, area.boundary if area else None, log=log)
     except ServersBusy as e:
         raise PosterError(str(e)) from e
+
+    if not any(len(found) for found in data.values()):
+        raise PosterError("Nothing you picked was found in this area. "
+                          "Pick more to show, or use a bigger radius.")
 
     log("Drawing ...")
     suffix = f"_{size}" + ("_landscape" if landscape else "")

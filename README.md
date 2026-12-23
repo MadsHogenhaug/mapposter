@@ -137,12 +137,12 @@ repeatable). The map shows the theme's layers, plus `--show`, minus `--hide`.
 
 | Theme     | Layers |
 |-----------|--------|
-| `default` | forest, meadow, water, waterways, roads, buildings |
-| `ski`     | default + rock, glacier, paths, pistes, lifts |
-| `city`    | parks, water, waterways, roads, rail, buildings |
-| `hiking`  | forest, meadow, rock, glacier, water, waterways, paths (drawn heavier), roads |
+| `default` | sea, forest, meadow, water, waterways, roads, buildings |
+| `ski`     | forest, meadow, water, waterways, roads, buildings, rock, glacier, paths, pistes, lifts |
+| `city`    | sea, parks, water, waterways, roads, rail, buildings |
+| `hiking`  | sea, forest, meadow, rock, glacier, water, waterways, paths (drawn heavier), roads |
 | `coast`   | sea, beach, forest, meadow, water, waterways, roads, buildings |
-| `minimal` | roads, water, waterways |
+| `minimal` | roads, sea, water, waterways |
 
 Layers: `sea`, `meadow`, `farmland`, `parks`, `forest`, `wetland`, `beach`,
 `rock`, `glacier`, `water`, `waterways`, `paths`, `roads`, `rail`, `pistes`
@@ -164,8 +164,10 @@ Layers: `sea`, `meadow`, `farmland`, `parks`, `forest`, `wetland`, `beach`,
 - The lookup prints what it matched and an OpenStreetMap link. If it matched the
   wrong place, be more specific (`"Ribe, Danmark"`) or pick another match with
   `--result N`.
+- A map can be up to 150 km on its longest side, between 80° S and 84° N, and can't cross
+  the 180° line in the Pacific.
 - Frames over 25 km wide leave out buildings and paths (they get dense and slow);
-  name them in `--show` to keep them.
+  name them in `--show` to keep them. (The web page asks you to untick them instead.)
 
 ### Text and page
 
@@ -211,6 +213,11 @@ so it downloads again. Use preview quality while trying things out.
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
 ```
+
+`requirements.lock` lists the exact versions the tests pass with (Python 3.12 or newer).
+If a newer library breaks something, go back to them with
+`.venv/bin/pip install -r requirements.lock`. GitHub runs the tests with those versions on
+every push.
 
 Tests cover whole posters drawn from a made-up map, and the pure logic (framing, layer selection, text defaults, tag
 splitting, sea cutting, server fallback, web request checks) and never touch the

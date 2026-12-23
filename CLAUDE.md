@@ -43,7 +43,9 @@ Usage, options and setup: see README.md.
   when upgrading osmnx.
 - `mapposter/sea.py`: sea polygons from coastline lines (land left, water right;
   pieces of the frame are classified by votes from both sides of every segment).
-- `tests/`: pure logic and request validation only, no network. Run `pytest`.
+- `tests/`: no network. `test_poster.py` makes whole posters from a made-up Overpass
+  answer and checks colours, texts and files; the rest is pure logic and request
+  validation. Run `pytest`.
 
 ## Decisions
 
@@ -58,6 +60,11 @@ Usage, options and setup: see README.md.
   layers.
 - Framing fits the official boundary by default; centre + radius overrides and is the
   fallback when there is no boundary.
+- Every poster prints `CREDIT` (render.py): the ODbL requires the OpenStreetMap credit and
+  its address. There is no option to turn it off.
+- Unused tags are dropped before osmnx builds its table (`trim_tags` in overpass.py): one
+  column per tag name cost ~800 MB for a city. The cache still holds every tag.
+- matplotlib 3.11 is the minimum: 3.10 draws Arabic titles backwards.
 - Cache: `~/.cache/mapposter` (not `./cache`), so it works from any folder.
 
 ## Adding a layer
@@ -67,7 +74,8 @@ Usage, options and setup: see README.md.
    be dropped on frames over 25 km.
 2. Add its colour to `PALETTES["cream"]` if it needs a new one.
 3. For special drawing, give it `draw=` (signature `draw(ax, gdf, layer, pal, s)`;
-   `s` scales widths with poster size) and optionally `legend=`.
+   `s` scales widths with poster size) and optionally `legend=`. If it reads a tag that
+   isn't in the layer's `tags`, name it in `draw_tags=`, or it is dropped.
 4. Add it to any themes that should include it.
 5. Add it to `GROUPS` in `web.py` (and `LABELS` if its name isn't a good label).
 

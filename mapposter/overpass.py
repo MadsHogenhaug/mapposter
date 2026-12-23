@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 import osmnx as ox
 import requests
 from osmnx import _http, _overpass
+from osmnx.features import _POLYGON_FEATURES
 
 DEFAULT_SERVERS = [
     "https://overpass-api.de/api",            # the main one: freshest data, often busy
@@ -38,6 +39,7 @@ class ServersBusy(RuntimeError):
 
 log = print   # set by the caller to route progress lines (CLI print, web job log)
 sleep = time.sleep
+keep_tags = None   # set by the caller: the tag names it needs, None = all of them
 
 
 def servers():
@@ -73,6 +75,22 @@ def _try(url, data):
     return result, None
 
 
+def trim_tags(result, keep):
+    """Drop the tags nobody needs from an answer, in place.
+
+    osmnx makes one table column per tag name, so the hundreds of unused ones in
+    a city cost close to a gigabyte. Tags osmnx reads itself always stay: they
+    decide whether a closed way is an area, and what kind of relation it is.
+    """
+    if keep is None:
+        return result
+    keep = {*keep, *_POLYGON_FEATURES, "area", "type"}
+    for element in result.get("elements", []):
+        if "tags" in element:
+            element["tags"] = {k: v for k, v in element["tags"].items() if k in keep}
+    return result
+
+
 def overpass_request(data):
     """Drop-in replacement for osmnx._overpass._overpass_request."""
     urls = [s + "/interpreter" for s in servers()]
@@ -80,7 +98,7 @@ def overpass_request(data):
         cached = _http._retrieve_from_cache(_prepared(url, data))
         if isinstance(cached, dict):
             log(f"  using cached data (from {urlparse(url).hostname})")
-            return cached
+            return trim_tags(cached, keep_tags)
 
     reasons = []
     for round_no in range(len(ROUND_PAUSES) + 1):
@@ -99,7 +117,7 @@ def overpass_request(data):
             stamp = result.get("osm3s", {}).get("timestamp_osm_base", "")
             log(f"  answered by {host}" + (f" (data as of {stamp[:10]})" if stamp else ""))
             _http._save_to_cache(_prepared(url, data), result, True)
-            return result
+            return trim_tags(result, keep_tags)   # the cache keeps every tag
     raise ServersBusy("No map data server could answer right now. Try again in a while.\n  "
                       + "\n  ".join(reasons))
 

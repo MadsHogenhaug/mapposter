@@ -6,7 +6,7 @@ from pathlib import Path
 from . import area as area_mod
 from .layers import LAYERS, select_layers
 from .overpass import ServersBusy
-from .render import Texts, coords_text, fetch_layers, layout, render
+from .render import Texts, coords_text, fetch_layers, layout, missing_letters, render
 
 
 class PosterError(ValueError):
@@ -25,6 +25,17 @@ def layers_for(theme="default", show=(), hide=(), only=None):
         return select_layers(theme, show, hide)
     except ValueError as e:
         raise PosterError(str(e)) from e
+
+
+def check_font(texts, font):
+    """Refuse text the font can't draw: it would print as empty boxes."""
+    try:
+        missing = missing_letters(texts.title + texts.subtitle, font)
+    except ValueError as e:
+        raise PosterError(f"The font {font!r} is not installed.") from e
+    if missing:
+        raise PosterError(f"The font {font!r} can't draw {' '.join(missing)}. "
+                          "Use other letters, or a font that has them.")
 
 
 def make_poster(*, place=None, center=None, radius=None, theme="default", show=(),
@@ -81,6 +92,8 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
         subtitle=subtitle if subtitle is not None else default_sub,
         coords=None if no_coords else coords_text(lat, lon),
     )
+
+    check_font(texts, font)
 
     log("Fetching OpenStreetMap data ...")
     try:

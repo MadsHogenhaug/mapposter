@@ -1,5 +1,6 @@
 """Fetching OSM data for a frame, drawing the map, the text block and saving."""
 
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import geopandas as gpd  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import osmnx as ox  # noqa: E402
 import pandas as pd  # noqa: E402
+from matplotlib import font_manager  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 from osmnx._errors import InsufficientResponseError  # noqa: E402
@@ -37,6 +39,9 @@ SIDE_MARGIN = 0.07   # of the short side, on all four sides
 TEXT_BAND = 0.21     # height of the text band below the map, as a fraction of the
                      # long side, so landscape pages get the same room for text
 
+# Required on every poster by the map data's licence (ODbL), address included.
+CREDIT = "© OpenStreetMap contributors   ·   openstreetmap.org/copyright"
+
 
 def layout(size, landscape=False):
     """Return page size (cm), map axes rect, the map's height/width ratio and the
@@ -54,13 +59,41 @@ def layout(size, landscape=False):
 
 
 def spaced(text):
-    """Letter-spacing: 'TIROL' -> 'T I R O L', with wider gaps between words."""
-    return "   ".join(" ".join(word) for word in text.split())
+    """Letter-spacing: 'TIROL' -> 'T I R O L', with wider gaps between words.
+
+    Accents stay on their letter, and joined scripts (Arabic) are left alone."""
+    text = unicodedata.normalize("NFC", text)
+    if any(unicodedata.bidirectional(c) == "AL" for c in text):
+        return " ".join(text.split())
+    words = []
+    for word in text.split():
+        letters = []
+        for c in word:
+            if letters and unicodedata.category(c).startswith("M"):
+                letters[-1] += c
+            else:
+                letters.append(c)
+        words.append(" ".join(letters))
+    return "   ".join(words)
 
 
-def fit_text(fig, text_artist, max_width_frac):
-    """Shrink a text artist until it fits within max_width_frac of the figure width."""
+def missing_letters(text, font):
+    """The characters of `text` that `font` can't draw, in order.
+    Raises ValueError when the font isn't installed."""
+    path = font_manager.findfont(font_manager.FontProperties(family=font),
+                                 fallback_to_default=False)
+    face = font_manager.get_font(path)
+    letters = dict.fromkeys(unicodedata.normalize("NFC", text))
+    return [c for c in letters if not c.isspace() and unicodedata.category(c) != "Cf"
+            and not face.get_char_index(ord(c))]
+
+
+def fit_text(fig, text_artist, text, max_width_frac):
+    """Shrink a text artist until it fits within max_width_frac of the figure width.
+    A text far too long first loses its letter-spacing, to stay readable."""
     renderer = fig.canvas.get_renderer()
+    if text_artist.get_window_extent(renderer=renderer).width > 2 * max_width_frac * fig.bbox.width:
+        text_artist.set_text(" ".join(unicodedata.normalize("NFC", text).split()))
     for _ in range(10):
         bbox = text_artist.get_window_extent(renderer=renderer)
         width_frac = bbox.width / fig.bbox.width
@@ -75,7 +108,8 @@ def _empty(crs="EPSG:4326"):
     return gpd.GeoDataFrame(geometry=[], crs=crs)
 
 
-def fetch_features(polygon, tags):
+def fetch_features(polygon, tags, draw_tags=()):
+    overpass.keep_tags = {*tags, *draw_tags}
     try:
         return ox.features_from_polygon(polygon, tags=tags)
     except InsufficientResponseError:
@@ -128,7 +162,8 @@ def fetch_layers(layers, frame, boundary=None, log=print):
     overpass.log = log
     if tag_sets:
         log(f"  one request for: {', '.join(tag_sets)} (can take a few minutes) ...")
-        everything = fetch_features(frame.polygon_wgs84(), merge_tags(tag_sets.values()))
+        everything = fetch_features(frame.polygon_wgs84(), merge_tags(tag_sets.values()),
+                                    [t for layer in layers for t in layer.draw_tags])
         if len(everything):
             everything = everything.to_crs(frame.crs)
         log(f"  got {len(everything):,} features")
@@ -208,17 +243,21 @@ def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
     divider_half = 0.06 * short_cm / w_cm  # same physical length on any page
     if texts.title:
         title = fig.text(0.5, band * 0.62, spaced(texts.title), ha="center",
-                         va="center", fontsize=1.75 * short_cm, color=pal["text"])
-        fit_text(fig, title, max_w)
+                         va="center", fontsize=1.75 * short_cm, color=pal["text"],
+                         parse_math=False)   # "$" is a letter here, not maths
+        fit_text(fig, title, texts.title, max_w)
     fig.add_artist(Line2D([0.5 - divider_half, 0.5 + divider_half], [band * 0.47] * 2,
                           transform=fig.transFigure, color=pal["text"], linewidth=0.6 * s))
     if texts.subtitle:
         sub = fig.text(0.5, band * 0.36, spaced(texts.subtitle), ha="center",
-                       va="center", fontsize=0.55 * short_cm, color=pal["text"])
-        fit_text(fig, sub, max_w)
+                       va="center", fontsize=0.55 * short_cm, color=pal["text"],
+                       parse_math=False)
+        fit_text(fig, sub, texts.subtitle, max_w)
     if texts.coords:
         fig.text(0.5, band * 0.23, texts.coords, ha="center", va="center",
                  fontsize=0.42 * short_cm, color=pal["text_light"])
+    fig.text(0.5, band * 0.13, CREDIT, ha="center", va="center",
+             fontsize=0.3 * short_cm, color=pal["text_light"])
 
     Path(out_base).parent.mkdir(parents=True, exist_ok=True)
     if preview:

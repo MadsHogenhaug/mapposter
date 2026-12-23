@@ -7,7 +7,7 @@ name = "mapposter"
 version = "0.1.0"
 description = "Print-ready map posters of any place from OpenStreetMap data"
 requires-python = ">=3.11"
-dependencies = ["osmnx>=2.0", "matplotlib>=3.8"]
+dependencies = ["osmnx>=2.0", "matplotlib>=3.11"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

@@ -172,7 +172,9 @@ Layers: `sea`, `meadow`, `farmland`, `parks`, `forest`, `wetland`, `beach`,
 Title defaults to the place name, subtitle to region · country from the lookup
 (in English). Override with `--title` / `--subtitle`; `--no-coords` drops the
 coordinates line. Sizes: `A4`, `A3`, `30x40` (default), `40x50`, `50x70`.
-`--font` picks an installed font. Files go to `out/<title>_<size>.png|pdf`
+`--font` picks an installed font. A title the font can't draw (Japanese in the default
+font, for example) is refused, so nothing prints as empty boxes. Every poster carries
+a small OpenStreetMap credit at the bottom; the map data's licence requires it. Files go to `out/<title>_<size>.png|pdf`
 unless `--out` says otherwise.
 
 ## Speed and map data servers
@@ -210,7 +212,7 @@ so it downloads again. Use preview quality while trying things out.
 .venv/bin/pytest
 ```
 
-Tests cover the pure logic (framing, layer selection, text defaults, tag
+Tests cover whole posters drawn from a made-up map, and the pure logic (framing, layer selection, text defaults, tag
 splitting, sea cutting, server fallback, web request checks) and never touch the
 network.
 

@@ -103,6 +103,7 @@ class Layer:
     draw: Callable | None = None     # custom drawing: draw(ax, gdf, layer, pal, s)
     legend: Callable | None = None   # legend(gdf, layer, pal, s) -> [(handle, label)]
     large_tags: dict | None = None   # lighter tags to fetch on very large frames
+    draw_tags: tuple = ()            # other tag names the drawing reads (not fetched by)
 
 
 def draw_default(ax, gdf, layer, pal, s):
@@ -222,7 +223,8 @@ _LAYER_LIST = [
           {"railway": ["rail", "light_rail", "narrow_gauge", "tram"]},
           "line", "rail", width=0.7, zorder=7.4),
     Layer("pistes", "Ski pistes, coloured by difficulty", {"piste:type": "downhill"},
-          "line", "piste", width=1.5, zorder=8, draw=draw_pistes, legend=legend_pistes),
+          "line", "piste", width=1.5, zorder=8, draw=draw_pistes, legend=legend_pistes,
+          draw_tags=("piste:difficulty",)),
     Layer("buildings", "Buildings", {"building": True}, "area", "building",
           zorder=9, dense=True),
     Layer("lifts", "Ski lifts and cable cars, with stations",

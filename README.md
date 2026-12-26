@@ -106,15 +106,16 @@ and `poster-web`.)
 poster-web            # then open http://localhost:8765
 ```
 
-The poster itself is a live map: search for a place, drag and zoom it, pick a style, and
-change the texts. **Create poster** draws the real one, and then you can download it as a
+The poster itself is a live map: search for a place, drag and zoom it, pick a style,
+colours and a font, and change the texts. It speaks English and Danish. **Create poster** draws the real one, and then you can download it as a
 print-ready PDF or PNG. Files are also kept in `out/web/` in the project folder.
 
 - Place search, the greyed-out areas without data, and ski slopes on the live map need
   your own map data (see `MAPPOSTER_DATA`). Without it, drag the map to a place.
 - The live map's background comes from [OpenFreeMap](https://openfreemap.org), so your
   browser asks their server for the area you look at.
-- The address holds the whole design, so a bookmark brings it back.
+- The address holds the whole design, so a bookmark or **Copy link** brings it back. The
+  page also remembers your last design.
 - It listens on 127.0.0.1 only, so other machines can't reach it. `--port` changes
   the port.
 - Posters are made one at a time; a second request waits its turn.

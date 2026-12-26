@@ -166,3 +166,42 @@ def test_trim_tags_keeps_what_osmnx_needs():
     assert answer["elements"][0]["tags"] == {"highway": "service", "area": "yes", "amenity": "parking"}
     assert overpass.trim_tags({"elements": [{"tags": {"name": "x"}}]}, None) == \
         {"elements": [{"tags": {"name": "x"}}]}
+
+
+@pytest.mark.parametrize("name", PALETTES)
+def test_every_palette_draws_the_map(poster, name):
+    pal = PALETTES[name]
+    assert pal.keys() == PAL.keys() and pal["piste"].keys() == PAL["piste"].keys()
+    _, figure, pixel = poster(palette=name)
+    assert pixel(0.25, 0.25) == pytest.approx(to_rgb(pal["water"]), abs=0.02)
+    assert pixel(0.5, 0.5) == pytest.approx(to_rgb(pal["background"]), abs=0.02)
+    assert figure.texts[0].get_color() == pal["text"]
+
+
+def _brightness(colour):
+    parts = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in to_rgb(colour)]
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+@pytest.mark.parametrize("name", PALETTES)
+def test_texts_are_easy_to_read(name):
+    pal = PALETTES[name]
+    for key in ("text", "text_light"):
+        dark, light = sorted(_brightness(pal[k]) for k in (key, "background"))
+        assert (light + 0.05) / (dark + 0.05) >= 4.5, key
+
+
+@pytest.mark.parametrize("font", render.FONTS)
+def test_every_font_has_our_letters(font):
+    face = render.font_manager.get_font(render.FONTS[font])
+    assert all(face.get_char_index(ord(c)) for c in "ÆØÅæøåÄÖÜäöüß·°©")
+
+
+def test_other_alphabets_borrow_letters_from_the_fallback_font(poster):
+    assert render.missing_letters("Αθήνα", "Bebas Neue") == []
+    poster(title="Αθήνα", font="Bebas Neue")
+
+
+def test_legend_in_another_language(poster):
+    _, figure, _ = poster(legend=True, words={"Easy": "Let"})
+    assert [t.get_text() for t in figure.axes[0].get_legend().get_texts()] == ["Let"]

@@ -11,9 +11,9 @@
 </head>
 <body>
 <main>
-  <form id="controls" autocomplete="off">
-    <h1 data-t="app"></h1>
-
+  <header id="find">
+    <div class="top"><h1 data-t="app"></h1>
+      <select id="language" data-t-label="languageLabel"></select></div>
     <div class="field search">
       <label for="search" data-t="place"></label>
       <input type="text" id="search" role="combobox" aria-expanded="false" aria-autocomplete="list"
@@ -21,10 +21,17 @@
       <ul id="suggestions" role="listbox" hidden></ul>
       <p class="hint" id="searchNote" role="status"></p>
     </div>
+  </header>
 
+  <form id="controls" autocomplete="off">
     <fieldset>
       <legend data-t="style"></legend>
       <div class="choices" id="themes"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend data-t="colors"></legend>
+      <div class="choices four" id="palettes"></div>
     </fieldset>
 
     <fieldset>
@@ -33,6 +40,9 @@
         <input type="text" id="title" maxlength="60"></div>
       <div class="field"><label for="subtitle" data-t="subtitle"></label>
         <input type="text" id="subtitle" maxlength="80"></div>
+      <div class="field" role="group" aria-labelledby="fontLabel">
+        <span class="sub" id="fontLabel" data-t="font"></span>
+        <div class="choices two" id="fonts"></div></div>
     </fieldset>
 
     <fieldset>
@@ -87,6 +97,7 @@
       <button type="button" class="main" id="pdf" data-t="downloadPdf"></button>
       <button type="button" class="main" id="png" data-t="downloadPng"></button>
       <button type="button" class="plain" id="edit" data-t="edit"></button>
+      <button type="button" class="plain" id="copy" data-t="copy"></button>
     </div>
   </div>
 </main>

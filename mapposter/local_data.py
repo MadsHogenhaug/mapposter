@@ -31,6 +31,10 @@ NOTE_OUTSIDE = 0.01    # mention it from here
 class LocalDataError(ValueError):
     """The local data can't be used for this map."""
 
+    def __init__(self, message, code="data"):
+        super().__init__(message)
+        self.code = code
+
 
 @dataclass
 class Country:
@@ -130,7 +134,7 @@ def fetch(data, polygon, tags, draw_tags=(), log=print):
     names = " and ".join(c.name for c in available)
     if outside > MAX_OUTSIDE:
         raise LocalDataError(f"The local map data covers {names} only, and "
-                             f"{outside:.0%} of this map lies outside it.")
+                             f"{outside:.0%} of this map lies outside it.", "outside")
     if outside > NOTE_OUTSIDE:
         log(f"  note: {outside:.0%} of this map lies outside {names} and will be blank, "
             "or look like sea")

@@ -43,6 +43,9 @@ def test_print_quality_and_marker():
     ({"radius": "20000", "layers": ["roads", "buildings", "paths"]}, "too big to show buildings and paths"),
     ({"theme": "nope"}, "theme must be one of"),
     ({"theme": ["ski"]}, "theme must be one of"),
+    ({"palette": "pink"}, "palette must be one of"),
+    ({"font": "../x"}, "font must be one of"),
+    ({"language": ["da"]}, "language must be one of"),
     ({"size": "1x1"}, "size must be one of"),
     ({"orientation": "sideways"}, "orientation"),
     ({"marker_lat": "47.2", "marker_lon": ""}, "marker_lon is missing"),
@@ -137,15 +140,41 @@ def test_download_name(ask, monkeypatch, tmp_path):
     assert saved[1]["Content-Disposition"] == 'attachment; filename="ribe_30x40.pdf"'
 
 
-def test_every_text_the_page_uses_exists():
-    words = json.loads((web.WEB_DIR / "i18n" / "en.json").read_text())
+def test_every_text_exists_in_every_language():
     page = (web.WEB_DIR / "index.html").read_text()
-    used = set(re.findall(r'data-t(?:-\w+)?="(\w+)"', page))
-    used |= set(re.findall(r'\bt\("([\w.]+)"', (web.WEB_DIR / "app.js").read_text()))
-    used |= {f"theme.{t}" for t in options()["themes"]}
-    used |= {f"layer.{n}" for g in options()["groups"] for n in g["layers"]}
-    used |= {f"group.{g['name']}" for g in options()["groups"]}
-    assert used <= set(words)
+    code = (web.WEB_DIR / "app.js").read_text()
+    used = set(re.findall(r'data-t(?:-\w+)?="(\w+)"', page)) | set(re.findall(r'\bt\("([\w.]+)"', code))
+    for kind, names in {
+        "theme": options()["themes"], "palette": options()["palettes"], "font": options()["fonts"],
+        "layer": [n for _, names in GROUPS for n in names], "group": [g for g, _ in GROUPS],
+        "level": web.LEGEND_WORDS, "country": ["denmark", "austria"],
+        "error": ["other", "letters", "marker", "place", "busy", "data", "outside", "nothing"],
+    }.items():
+        used |= {f"{kind}.{name}" for name in names}
+    english = web.LANGUAGES["en"]
+    for words in web.LANGUAGES.values():
+        assert used <= set(words) and set(words) == set(english)
+        for key, text in words.items():      # the same blanks to fill in
+            assert set(re.findall(r"{\w+}", text)) == set(re.findall(r"{\w+}", english[key])), key
+
+
+def test_look_and_language_reach_the_poster():
+    args = poster_args({**GOOD, "palette": "night", "font": "Bebas Neue", "language": "da"})
+    assert (args["palette"], args["font"]) == ("night", "Bebas Neue")
+    assert args["words"] == {"Easy": "Let", "Intermediate": "Mellem", "Advanced": "Svær", "Lift": "Lift"}
+
+
+def test_errors_carry_a_code(monkeypatch):
+    def broken(**kwargs):
+        raise PosterError("no 東", "letters", letters="東")
+
+    monkeypatch.setattr(web, "make_poster", broken)
+    monkeypatch.setattr(web, "JOBS", {})
+    job = web.new_job(poster_args(GOOD))
+    threading.Thread(target=web.worker, daemon=True).start()
+    web.JOB_QUEUE.join()
+    view = web.job_view(job)
+    assert (view["status"], view["code"], view["values"]) == ("error", "letters", {"letters": "東"})
 
 
 def test_live_map_knows_every_layer():

@@ -34,6 +34,12 @@ SIZES_CM = {
     "50x70": (50.0, 70.0),
 }
 
+FALLBACK_FONT = "DejaVu Sans"     # comes with matplotlib, and has most of the world's letters
+FONTS = {FALLBACK_FONT: Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"}
+for _file in sorted((Path(__file__).parent / "fonts").glob("*.ttf")):
+    font_manager.fontManager.addfont(_file)
+    FONTS[font_manager.get_font(_file).family_name] = _file
+
 # Poster layout
 SIDE_MARGIN = 0.07   # of the short side, on all four sides
 TEXT_BAND = 0.21     # height of the text band below the map, as a fraction of the
@@ -83,14 +89,14 @@ def spaced(text):
 
 
 def missing_letters(text, font):
-    """The characters of `text` that `font` can't draw, in order.
-    Raises ValueError when the font isn't installed."""
-    path = font_manager.findfont(font_manager.FontProperties(family=font),
-                                 fallback_to_default=False)
-    face = font_manager.get_font(path)
+    """The characters of `text` that neither `font` nor the fallback font can draw, in
+    order. Raises ValueError when the font isn't installed."""
+    faces = [font_manager.get_font(font_manager.findfont(
+        font_manager.FontProperties(family=name), fallback_to_default=False))
+        for name in (font, FALLBACK_FONT)]
     letters = dict.fromkeys(unicodedata.normalize("NFC", text))
     return [c for c in letters if not c.isspace() and unicodedata.category(c) != "Cf"
-            and not face.get_char_index(ord(c))]
+            and not any(face.get_char_index(ord(c)) for face in faces)]
 
 
 def fit_text(fig, text_artist, text, max_width_frac):
@@ -204,14 +210,16 @@ class Texts:
 
 
 def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
-           marker=None, legend=False, font="DejaVu Sans", preview=False,
-           palette="cream"):
-    """Draw and save the poster. Returns the list of files written."""
+           marker=None, legend=False, font=FALLBACK_FONT, preview=False,
+           palette="cream", words=None):
+    """Draw and save the poster. Returns the list of files written.
+    `words` translates the legend: {"Easy": "Let", ...}."""
     pal = PALETTES[palette]
     w_cm, h_cm, rect, ratio, band = layout(size, landscape)
     short_cm = min(w_cm, h_cm)
     s = short_cm / 30.0  # scale line widths and fonts with poster size
-    plt.rcParams["font.family"] = font
+    plt.rcParams["font.family"] = FALLBACK_FONT      # the small lines must stay readable
+    lettering = list(dict.fromkeys([font, FALLBACK_FONT]))
 
     fig = plt.figure(figsize=(w_cm / 2.54, h_cm / 2.54), facecolor=pal["background"])
     ax = fig.add_axes(rect)
@@ -241,6 +249,7 @@ def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
                 entries += layer.legend(data[layer.name], layer, pal, s)
         if entries:
             handles, labels = zip(*entries)
+            labels = [(words or {}).get(label, label) for label in labels]
             leg = ax.legend(handles, labels, loc="lower left", fontsize=0.3 * short_cm,
                             frameon=True, facecolor=pal["background"],
                             edgecolor=pal["text"], framealpha=0.95, borderpad=0.8)
@@ -257,14 +266,14 @@ def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
     if texts.title:
         title = fig.text(0.5, at["title"], spaced(texts.title), ha="center",
                          va="center", fontsize=points["title"], color=pal["text"],
-                         parse_math=False)   # "$" is a letter here, not maths
+                         family=lettering, parse_math=False)   # "$" is a letter here, not maths
         fit_text(fig, title, texts.title, max_w)
     fig.add_artist(Line2D([0.5 - divider_half, 0.5 + divider_half], [band * DIVIDER_AT] * 2,
                           transform=fig.transFigure, color=pal["text"], linewidth=0.6 * s))
     if texts.subtitle:
         sub = fig.text(0.5, at["subtitle"], spaced(texts.subtitle), ha="center",
                        va="center", fontsize=points["subtitle"], color=pal["text"],
-                       parse_math=False)
+                       family=lettering, parse_math=False)
         fit_text(fig, sub, texts.subtitle, max_w)
     if texts.coords:
         fig.text(0.5, at["coords"], texts.coords, ha="center", va="center",

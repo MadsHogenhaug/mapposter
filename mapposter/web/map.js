@@ -194,6 +194,10 @@ export function createMap(options, coverage, view, { onMove, onClick, onError })
       const b = map.getBounds();
       return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
     },
+    shows([lat, lon]) {
+      const [west, south, east, north] = this.bounds();
+      return lon > west && lon < east && lat > south && lat < north;
+    },
     detailed: () => map.getZoom() >= DETAILED_ZOOM,
     /** How much of the map lies outside our data, 0 to 1. */
     outside() {

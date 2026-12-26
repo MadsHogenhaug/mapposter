@@ -20,11 +20,12 @@ Usage, options and setup: see README.md.
 
 - `mapposter/core.py`: `make_poster()`, the whole flow (lookup -> orientation -> frame ->
   layer selection -> fetch -> render), shared by the CLI and the web page. User errors
-  raise `PosterError`; progress goes to a `log` callback.
+  raise `PosterError`, whose `code` picks the page's translated text (`error.<code>`); progress goes to a `log` callback.
 - `mapposter/cli.py`: the `poster` command; parses arguments, calls `make_poster`.
 - `mapposter/web/`: the page, plain HTML/CSS/JavaScript without a build step. `app.js`
   keeps the design (in the address after `#`), `map.js` draws the live map with MapLibre
-  (in `vendor/`) on OpenFreeMap tiles, `i18n/` has every text. Colours, line widths and
+  (in `vendor/`) on OpenFreeMap tiles, `i18n/` has every text, one file
+  per language with the same keys (a test checks this); a new file is a new language. Colours, line widths and
   page proportions come from `/api/options`, so change them in Python only. `PARTS` in
   `map.js` says which background features each layer is; a new layer needs an entry.
 - `mapposter/places.py`: search-as-you-type in the `places.parquet` files of the local
@@ -38,7 +39,10 @@ Usage, options and setup: see README.md.
   theme clicked along with the ticked layers, so theme looks (hiking's paths) apply.
 - `mapposter/area.py`: Nominatim lookup (`ox.geocode_to_gdf`), default title/subtitle,
   the `Frame` (a rectangle in a projection centred on the poster) and how it is chosen (`make_frame`).
-- `mapposter/layers.py`: palette, the `Layer` registry (`LAYERS`), custom drawing for
+- `mapposter/fonts/`: fonts for title and subtitle (OFL, licences beside them); every
+  `.ttf` there is offered on the page, and needs a `font.<family>` text. Small lines and
+  missing letters use DejaVu Sans.
+- `mapposter/layers.py`: palettes, the `Layer` registry (`LAYERS`), custom drawing for
   waterways/roads/pistes/lifts, `THEMES`, `select_layers`.
 - `mapposter/render.py`: page layout, one combined Overpass fetch split per layer,
   drawing, text block, legend, saving.
@@ -94,13 +98,14 @@ Usage, options and setup: see README.md.
 1. Add a `Layer(...)` to `_LAYER_LIST` in `layers.py`: name, description, OSM tags,
    `"area"` or `"line"`, palette key, width, zorder. Mark it `dense=True` if it should
    be dropped on frames over 25 km.
-2. Add its colour to `PALETTES["cream"]` if it needs a new one.
+2. Add its colour to every palette in `PALETTES` if it needs a new one.
 3. For special drawing, give it `draw=` (signature `draw(ax, gdf, layer, pal, s)`;
    `s` scales widths with poster size) and optionally `legend=`. If it reads a tag that
    isn't in the layer's `tags`, name it in `draw_tags=`, or it is dropped.
 4. Add it to any themes that should include it.
-5. Add it to `GROUPS` in `web.py` (and `LABELS` if its name isn't a good label).
+5. Add it to `GROUPS` in `web.py` (and `LABELS` if its name isn't a good label), to
+   `PARTS` in `web/map.js`, and as `layer.<name>` in every `web/i18n/` file.
 
 ## Not done yet (ideas)
 
-Text labels on the map, contours/hillshade (needs elevation data), more palettes.
+Text labels on the map, contours/hillshade (needs elevation data), hosting the page.

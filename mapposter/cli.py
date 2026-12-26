@@ -5,8 +5,8 @@ import sys
 
 from . import area as area_mod
 from .core import PosterError, make_poster
-from .layers import LAYERS, THEMES, parse_names
-from .render import SIZES_CM
+from .layers import LAYERS, PALETTES, THEMES, parse_names
+from .render import FALLBACK_FONT, FONTS, SIZES_CM
 
 EXAMPLES = """\
 examples:
@@ -55,7 +55,9 @@ def parse_args(argv=None):
     look.add_argument("--title", help="Default: the place name")
     look.add_argument("--subtitle", help="Default: region · country")
     look.add_argument("--no-coords", action="store_true", help="Leave out the coordinates line")
-    look.add_argument("--font", default="DejaVu Sans", help="Font family, if installed")
+    look.add_argument("--font", default=FALLBACK_FONT,
+                      help=f"Font for title and subtitle: {', '.join(FONTS)}, or any installed font")
+    look.add_argument("--palette", choices=PALETTES, default="cream", help="Colours")
     look.add_argument("--out", help="Output path without extension (default: out/<place>_<size>)")
     look.add_argument("--preview", action="store_true", help="Fast 100 dpi PNG only")
     return p, p.parse_args(argv)
@@ -91,7 +93,7 @@ def main(argv=None):
             show=parse_names(args.show), hide=parse_names(args.hide), result=args.result,
             pad=args.pad, orientation=args.orientation, size=args.size, title=args.title,
             subtitle=args.subtitle, no_coords=args.no_coords, legend=args.legend,
-            marker=args.marker, font=args.font, out=args.out, preview=args.preview)
+            marker=args.marker, font=args.font, palette=args.palette, out=args.out, preview=args.preview)
     except PosterError as e:
         parser.error(str(e))
 

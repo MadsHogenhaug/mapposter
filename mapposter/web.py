@@ -18,7 +18,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-import matplotlib
 import shapely
 
 from . import local_data, places
@@ -28,6 +27,7 @@ from .layers import (
     LAYERS,
     LIFT_TYPES,
     PALETTES,
+    PISTE_LABELS,
     ROAD_STYLES,
     THEMES,
     WATERWAY_WIDTHS,
@@ -37,6 +37,8 @@ from .render import (
     CREDIT,
     DIVIDER_AT,
     DIVIDER_HALF,
+    FALLBACK_FONT,
+    FONTS,
     SIDE_MARGIN,
     SIZES_CM,
     TEXT_BAND,
@@ -51,7 +53,8 @@ STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=
 STATIC = {f"/{p.relative_to(WEB_DIR).as_posix()}": p
           for p in sorted(WEB_DIR.rglob("*")) if p.suffix in STATIC_TYPES}
 STATIC["/"] = STATIC.pop("/index.html")
-STATIC["/fonts/DejaVuSans.ttf"] = Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"
+STATIC |= {f"/fonts/{file.name}": file for file in FONTS.values()}
+LANGUAGES = {p.stem: json.loads(p.read_text()) for p in sorted((WEB_DIR / "i18n").glob("*.json"))}
 OUT_DIR = Path("out/web")
 
 # How the layers are grouped on the page (every layer must appear once, or be in
@@ -68,6 +71,8 @@ LABELS = {      # for error messages; the page has its own names, in web/i18n/
     "sea": "Sea / ocean", "waterways": "Rivers & streams", "water": "Lakes",
     "pistes": "Ski slopes", "lifts": "Ski lifts",
 }
+
+LEGEND_WORDS = {**PISTE_LABELS, "lift": "Lift"}   # {the page's name: the poster's word}
 
 MIN_RADIUS, MAX_RADIUS = 200, 50_000
 
@@ -86,6 +91,9 @@ def options():
         "themes": {name: {"layers": list(t.layers), "overrides": t.overrides}
                    for name, t in THEMES.items()},
         "palettes": PALETTES,
+        "fonts": {name: f"/fonts/{file.name}" for name, file in FONTS.items()},
+        "fallbackFont": FALLBACK_FONT,
+        "languages": {code: words["language"] for code, words in LANGUAGES.items()},
         "roads": ROAD_STYLES, "waterways": WATERWAY_WIDTHS,
         "sizes": SIZES_CM,
         "sheet": {"margin": SIDE_MARGIN, "band": TEXT_BAND, "lines": TEXT_LINES,
@@ -149,6 +157,13 @@ def _number(body, key, lo, hi, required=True):
     return value
 
 
+def _choice(body, key, default, allowed):
+    value = body.get(key) or default
+    if not isinstance(value, str) or value not in allowed:
+        raise PosterError(f"{key} must be one of {', '.join(allowed)}")
+    return value
+
+
 def poster_args(body):
     """Validate the page's JSON request and turn it into make_poster arguments."""
     lat = _number(body, "lat", MIN_LAT, MAX_LAT)
@@ -166,15 +181,12 @@ def poster_args(body):
     if 2 * radius > LARGE_FRAME_M and dense:
         raise PosterError(f"The map is over {LARGE_FRAME_M / 1000:.0f} km wide, too big to show "
                           f"{' and '.join(dense)}. Untick them, or use a smaller radius.")
-    theme = body.get("theme") or "default"
-    if not isinstance(theme, str) or theme not in THEMES:
-        raise PosterError(f"theme must be one of {', '.join(THEMES)}")
-    size = body.get("size", "30x40")
-    if size not in SIZES_CM:
-        raise PosterError(f"size must be one of {', '.join(SIZES_CM)}")
-    orientation = body.get("orientation", "portrait")
-    if orientation not in ("portrait", "landscape"):
-        raise PosterError("orientation must be portrait or landscape")
+    theme = _choice(body, "theme", "default", THEMES)
+    size = _choice(body, "size", "30x40", SIZES_CM)
+    orientation = _choice(body, "orientation", "portrait", ("portrait", "landscape"))
+    palette = _choice(body, "palette", "cream", PALETTES)
+    font = _choice(body, "font", FALLBACK_FONT, FONTS)
+    words = LANGUAGES[_choice(body, "language", "en", LANGUAGES)]
 
     marker = None
     if body.get("marker_lat") not in (None, "") or body.get("marker_lon") not in (None, ""):
@@ -185,7 +197,9 @@ def poster_args(body):
     return dict(center=(lat, lon), radius=radius, only=layers, theme=theme, size=size,
                 orientation=orientation, title=title, subtitle=subtitle,
                 no_coords=not body.get("coords", True), legend=bool(body.get("legend")),
-                marker=marker, preview=body.get("quality", "preview") != "print")
+                marker=marker, palette=palette, font=font,
+                words={english: words[f"level.{key}"] for key, english in LEGEND_WORDS.items()},
+                preview=body.get("quality", "preview") != "print")
 
 
 # --- jobs ---------------------------------------------------------------------
@@ -195,7 +209,7 @@ def new_job(kwargs):
     stem = f"{slug(kwargs['title'] or 'poster')}_{kwargs['size']}_{job_id}"
     kwargs["out"] = str(OUT_DIR / stem)
     with JOBS_LOCK:
-        JOBS[job_id] = {"status": "queued", "log": [], "files": [], "error": None,
+        JOBS[job_id] = {"status": "queued", "log": [], "files": [], "error": None, "code": None, "values": {},
                         "started": None, "finished": None}
     JOB_QUEUE.put((job_id, kwargs))
     return job_id
@@ -220,10 +234,10 @@ def worker():
             files = make_poster(log=log, **kwargs)
             _update(job_id, status="done", files=[Path(f).name for f in files])
         except PosterError as e:
-            _update(job_id, status="error", error=str(e))
-        except Exception as e:  # network trouble, bad data: show it on the page
+            _update(job_id, status="error", error=str(e), code=e.code, values=e.values)
+        except Exception as e:  # network trouble, bad data: details in the terminal
             traceback.print_exc()
-            _update(job_id, status="error", error=f"{type(e).__name__}: {e}")
+            _update(job_id, status="error", error=f"{type(e).__name__}: {e}", code="other")
         finally:
             _update(job_id, finished=time.time())
             JOB_QUEUE.task_done()
@@ -311,8 +325,10 @@ class Handler(BaseHTTPRequestHandler):
             job_id = new_job(poster_args(body))
         except json.JSONDecodeError:
             return self._send(400, {"error": "the request body must be JSON"})
-        except (PosterError, ValueError) as e:
-            return self._send(400, {"error": str(e)})
+        except PosterError as e:
+            return self._send(400, {"error": str(e), "code": e.code, "values": e.values})
+        except ValueError as e:
+            return self._send(400, {"error": str(e), "code": "other"})
         self._send(202, {"job": job_id})
 
 

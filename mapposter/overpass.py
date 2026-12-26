@@ -35,6 +35,7 @@ READ_TIMEOUT = 240          # seconds; big areas legitimately take a while
 
 class ServersBusy(RuntimeError):
     """No server could answer the query."""
+    code = "busy"
 
 
 log = print   # set by the caller to route progress lines (CLI print, web job log)

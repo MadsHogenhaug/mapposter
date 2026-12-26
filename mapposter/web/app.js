@@ -7,18 +7,30 @@ const getJson = async url => {
 };
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
-const [options, coverage, words] = await Promise.all(
-  ["/api/options", "/api/coverage", "/i18n/en.json"].map(getJson));
+const store = {                    // private windows may refuse to remember things
+  get: key => { try { return localStorage.getItem(key); } catch { return null; } },
+  set: (key, value) => { try { localStorage.setItem(key, value); } catch { /* fine */ } },
+};
+const [options, coverage] = await Promise.all(["/api/options", "/api/coverage"].map(getJson));
+let language = [store.get("language"), ...navigator.languages.map(l => l.slice(0, 2))]
+  .find(l => l in options.languages) ?? "en";
+let words = await getJson(`/i18n/${language}.json`);
 const t = (key, values = {}) =>
   (words[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
-const countries = coverage.countries.map(c => t(`country.${c}`)).join(` ${t("and")} `);
+const countries = () => coverage.countries.map(c => t(`country.${c}`)).join(` ${t("and")} `);
 
+let map = null;
 const THEME_ORDER = ["default", "city", "hiking", "ski", "coast", "minimal"];
 const state = {
   lat: 55.6815, lon: 12.5777, radius: 4000, theme: "city", layers: options.themes.city.layers,
-  title: "KØBENHAVN", subtitle: "DENMARK", size: "30x40", orientation: "portrait",
+  palette: "cream", font: options.fallbackFont,
+  title: "KØBENHAVN", subtitle: "", size: "30x40", orientation: "portrait",
   coords: true, legend: false, marker: null,
 };
+let place = { name: "København", region: "", country: coverage.countries.includes("denmark") ? "denmark" : "" };
+const autoSubtitle = () => [...new Set([place.region, place.country && t(`country.${place.country}`)]
+  .filter(part => part && part !== place.name))].join(" · ").toUpperCase();
+state.subtitle = autoSubtitle();
 restore();
 
 // --- the design is kept after the # in the address, which is never sent to a server ---
@@ -27,9 +39,10 @@ function save() {
   const kept = { ...rest, lat: +lat.toFixed(5), lon: +lon.toFixed(5), radius: Math.round(radius) };
   history.replaceState(null, "", "#" + new URLSearchParams(
     Object.entries(kept).filter(([, v]) => v !== null).map(([k, v]) => [k, String(v)])));
+  store.set("design", location.hash);
 }
 function restore() {
-  const saved = new URLSearchParams(location.hash.slice(1));
+  const saved = new URLSearchParams((location.hash || store.get("design") || "").slice(1));
   const number = (key, lo, hi) => {
     const value = parseFloat(saved.get(key));
     if (value >= lo && value <= hi) state[key] = value;
@@ -38,7 +51,9 @@ function restore() {
   const pick = (key, allowed) => { if (allowed.includes(saved.get(key))) state[key] = saved.get(key); };
   pick("theme", Object.keys(options.themes)); pick("size", Object.keys(options.sizes));
   pick("orientation", ["portrait", "landscape"]);
+  pick("palette", Object.keys(options.palettes)); pick("font", Object.keys(options.fonts));
   const known = options.groups.flatMap(g => g.layers);
+  state.layers = options.themes[state.theme].layers;
   if (saved.has("layers")) state.layers = saved.get("layers").split(",").filter(n => known.includes(n));
   if (saved.has("title")) state.title = saved.get("title").slice(0, 60);
   if (saved.has("subtitle")) state.subtitle = saved.get("subtitle").slice(0, 80);
@@ -48,32 +63,67 @@ function restore() {
 }
 
 // --- texts and controls -------------------------------------------------------------
-document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
-document.querySelectorAll("[data-t-placeholder]").forEach(el => el.placeholder = t(el.dataset.tPlaceholder));
-document.querySelectorAll("[data-t-label]").forEach(el => el.ariaLabel = t(el.dataset.tLabel));
-document.title = t("app");
+function translate() {
+  document.documentElement.lang = language;
+  document.title = t("app");
+  document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
+  document.querySelectorAll("[data-t-placeholder]").forEach(el => el.placeholder = t(el.dataset.tPlaceholder));
+  document.querySelectorAll("[data-t-label]").forEach(el => el.ariaLabel = t(el.dataset.tLabel));
+  $("searchNote").textContent = options.local ? "" : t("searchOff");
+  map?.raw().getCanvas().setAttribute("aria-label", t("mapLabel"));
+}
+const named = (tag, key) => {
+  const el = document.createElement(tag);
+  el.dataset.t = key;
+  return el;
+};
+$("language").append(...Object.entries(options.languages).map(([code, name]) => new Option(name, code)));
+$("language").value = language;
+$("language").addEventListener("change", async () => {
+  const countryNames = () => coverage.countries.map(c => t(`country.${c}`).toUpperCase());
+  const before = countryNames();
+  language = $("language").value;
+  words = await getJson(`/i18n/${language}.json`);
+  store.set("language", language);
+  translate();
+  // a subtitle that ends in a country follows along: "TIROL · AUSTRIA" -> "TIROL · ØSTRIG"
+  const n = before.findIndex(name => state.subtitle.endsWith(name));
+  change(n < 0 ? {} : { subtitle: state.subtitle.slice(0, -before[n].length) + countryNames()[n] });
+});
 
-function button(value, label, onClick) {
+function button(value, key, onClick) {
   const el = document.createElement("button");
-  el.type = "button"; el.textContent = label; el.dataset.value = value;
+  el.type = "button"; el.dataset.value = value;
+  el.append(named("span", key));
   el.addEventListener("click", onClick);
   return el;
 }
-$("themes").append(...THEME_ORDER.map(name => button(name, t(`theme.${name}`), () =>
+$("themes").append(...THEME_ORDER.map(name => button(name, `theme.${name}`, () =>
   change({ theme: name, layers: options.themes[name].layers, legend: name === "ski" }))));
 $("orientations").append(...["portrait", "landscape"].map(name =>
-  button(name, t(name), () => change({ orientation: name }))));
+  button(name, name, () => change({ orientation: name }))));
+$("palettes").append(...Object.entries(options.palettes).map(([name, c]) => {
+  const el = button(name, `palette.${name}`, () => change({ palette: name })), swatch = document.createElement("i");
+  swatch.style.background = `linear-gradient(115deg, ${c.background} 0 42%, ${c.road_major} 42% 47%, ${c.forest} 47% 70%, ${c.water} 70%)`;
+  el.prepend(swatch);
+  return el;
+}));
+$("fonts").append(...Object.keys(options.fonts).map(name => {
+  const el = button(name, `font.${name}`, () => change({ font: name }));
+  el.style.fontFamily = `"${name}"`;
+  return el;
+}));
 $("size").append(...Object.keys(options.sizes).map(name => new Option(name.replace("x", " × "), name)));
 for (const group of options.groups) {
-  const name = document.createElement("div"), checks = document.createElement("div");
-  name.className = "sub"; name.textContent = t(`group.${group.name}`);
+  const name = named("div", `group.${group.name}`), checks = document.createElement("div");
+  name.className = "sub";
   checks.className = "checks";
   for (const layer of group.layers) {
     const label = document.createElement("label"), box = document.createElement("input");
     label.className = "check"; box.type = "checkbox"; box.value = layer;
     box.addEventListener("change", () => change({ layers: box.checked
       ? [...state.layers, layer] : state.layers.filter(n => n !== layer) }));
-    label.append(box, t(`layer.${layer}`));
+    label.append(box, named("span", `layer.${layer}`));
     checks.append(label);
   }
   $("layers").append(name, checks);
@@ -87,8 +137,8 @@ $("controls").addEventListener("submit", e => e.preventDefault());
 // --- the sheet ----------------------------------------------------------------------
 const isLarge = () => 2 * state.radius > options.large;
 const shownLayers = () => state.layers.filter(n => !(isLarge() && options.layers[n].dense));
-const colors = options.palettes.cream;
-let map = null, share = 0, skiLevels = [], skiFor = "", mapFailed = false;
+let colors = options.palettes[state.palette];
+let share = 0, skiLevels = [], skiFor = "", mapFailed = false;
 
 /** Letter-spacing the way the poster does it: see spaced() in render.py. */
 function spaced(text) {
@@ -101,9 +151,25 @@ function coordsText() {
   return `${side(state.lat, "N", "S")}   /   ${side(state.lon, "E", "W")}`;
 }
 
+/** Where an element's top must be for its letters to centre on y. The poster centres the
+ *  letters themselves, at least as tall as "lp", while CSS centres the font's line. */
+const pen = document.createElement("canvas").getContext("2d");
+function topFor(el, y, px, family) {
+  pen.font = `${px}px ${family}`;
+  const text = pen.measureText(el.textContent), lp = pen.measureText("lp");
+  const up = Math.max(text.actualBoundingBoxAscent, lp.actualBoundingBoxAscent);
+  const down = Math.max(text.actualBoundingBoxDescent, lp.actualBoundingBoxDescent);
+  const baseline = (px + lp.fontBoundingBoxAscent - lp.fontBoundingBoxDescent) / 2;
+  return y + (up - down) / 2 - baseline;
+}
+
+const phone = matchMedia("(max-width: 820px)");
 function draw() {
+  colors = options.palettes[state.palette];
   let [w, h] = options.sizes[state.size];
   if (state.orientation === "landscape") [w, h] = [h, w];
+  $("room").style.height = phone.matches
+    ? `${Math.min(innerHeight * 0.62, $("room").clientWidth * h / w)}px` : "";
   const room = $("room").getBoundingClientRect();
   const perCm = Math.min(room.width / w, room.height / h);
   const W = w * perCm, H = h * perCm, short = Math.min(w, h);
@@ -118,6 +184,8 @@ function draw() {
   Object.assign($("window").style, { left: `${edge}px`, top: `${edge}px`,
     width: `${W - 2 * edge}px`, height: `${H - edge - foot}px`, color: colors.text });
 
+  const family = `"${state.font}", "${options.fallbackFont}"`;
+  $("key").style.fontFamily = `"${options.fallbackFont}"`;
   const texts = { title: state.title, subtitle: state.subtitle,
                   coords: state.coords ? coordsText() : "", credit };
   for (const [name, [at, size]] of Object.entries(lines)) {
@@ -125,12 +193,16 @@ function draw() {
     const letters = name === "title" || name === "subtitle";
     el.textContent = letters ? spaced(texts[name]) : texts[name];
     let px = size * short * pt;
-    Object.assign(el.style, { bottom: "auto", top: `${H - foot * at}px`, fontSize: `${px}px`,
+    const its = letters ? family : `"${options.fallbackFont}"`;
+    Object.assign(el.style, { fontFamily: its, fontSize: `${px}px`,
       color: letters ? colors.text : colors.text_light });
-    if (!letters) continue;
     const most = W - 2 * edge;
-    if (el.offsetWidth > 2 * most) el.textContent = texts[name].trim().split(/\s+/).join(" ");
-    if (el.offsetWidth > most) el.style.fontSize = `${px * most / el.offsetWidth * 0.98}px`;
+    if (letters && el.offsetWidth > 2 * most) el.textContent = texts[name].trim().split(/\s+/).join(" ");
+    if (letters && el.offsetWidth > most) {
+      px *= most / el.offsetWidth * 0.98;
+      el.style.fontSize = `${px}px`;
+    }
+    el.style.top = `${topFor(el, H - foot * at, px, its)}px`;
   }
   Object.assign($("divider").style, { top: `${H - foot * divider[0]}px`, height: `${Math.max(0.6 * s * pt, 0.5)}px`,
     width: `${2 * divider[1] * short * perCm}px`, background: colors.text });
@@ -151,14 +223,15 @@ function drawKey(short, s, pt) {
   key.replaceChildren(...levels.map(level => {
     const row = document.createElement("div"), mark = document.createElement("i");
     Object.assign(mark.style, { width: "2em", marginRight: ".8em",
-      borderTop: `${(level === "lift" ? 0.9 : 1.5) * s * pt}px solid ${colors.piste[level] ?? colors.lift}` });
+      borderTop: `${Math.max((level === "lift" ? 0.9 : 1.5) * s * pt, 1)}px solid ${colors.piste[level] ?? colors.lift}` });
     row.append(mark, t(`level.${level}`));
     return row;
   }));
 }
 
 function drawControls() {
-  for (const [id, value] of [["themes", state.theme], ["orientations", state.orientation]])
+  for (const [id, value] of [["themes", state.theme], ["orientations", state.orientation],
+                             ["palettes", state.palette], ["fonts", state.font]])
     for (const el of $(id).children) el.ariaPressed = String(el.dataset.value === value);
   for (const box of $("layers").querySelectorAll("input")) box.checked = state.layers.includes(box.value);
   for (const id of ["title", "subtitle", "size"]) if ($(id).value !== state[id]) $(id).value = state[id];
@@ -167,7 +240,8 @@ function drawControls() {
 }
 
 function problem() {
-  if (share > options.maxOutside) return t("errOutside", { countries });
+  if (share > options.maxOutside) return t("errOutside", { countries: countries() });
+  if (state.marker && map && !map.shows(state.marker)) return t("errMarker");
   return state.layers.length ? "" : t("errNothing");
 }
 function drawNotes() {
@@ -218,7 +292,7 @@ function loadSki() {
 
 // --- place search ------------------------------------------------------------------------
 let found = [], active = -1, asked = 0;
-if (!options.local) { $("search").disabled = true; $("searchNote").textContent = t("searchOff"); }
+$("search").disabled = !options.local;
 
 function showFound(list) {
   found = list; active = list.length ? 0 : -1;
@@ -243,8 +317,8 @@ function mark(n) {
   else $("search").removeAttribute("aria-activedescendant");
 }
 function choose(n) {
-  const place = found[n];
-  if (!place) return;
+  if (!found[n]) return;
+  place = found[n];
   $("search").value = place.name;
   $("searchNote").textContent = "";
   showFound([]);
@@ -252,8 +326,7 @@ function choose(n) {
   // the marker belongs to the old place
   const changes = { lat: place.lat, lon: place.lon, radius: place.radius, marker: null,
     title: place.name.toUpperCase(),
-    subtitle: [...new Set([place.region].filter(r => r && r !== place.name)),
-               t(`country.${place.country}`)].join(" · ").toUpperCase() };
+    subtitle: autoSubtitle() };
   Object.assign(state, changes);
   map?.go(place.lat, place.lon, place.radius);
   share = map ? map.outside() : 0;
@@ -266,7 +339,7 @@ $("search").addEventListener("input", async () => {
     const { places } = await getJson(`/api/places?q=${encodeURIComponent(text)}`);
     if (mine !== asked) return;              // something newer has been typed
     showFound(places);
-    $("searchNote").textContent = places.length ? "" : t("searchNone", { countries });
+    $("searchNote").textContent = places.length ? "" : t("searchNone", { countries: countries() });
   } catch { if (mine === asked) say(t("errServer"), true); }
 });
 $("search").addEventListener("keydown", e => {
@@ -285,18 +358,21 @@ let busy = false, printed = null;
 
 function request(quality) {
   const { marker, layers, ...rest } = state;
-  return { ...rest, layers: shownLayers(), quality, radius: Math.round(state.radius),
+  return { ...rest, layers: shownLayers(), quality, language, radius: Math.round(state.radius),
            marker_lat: marker?.[0] ?? "", marker_lon: marker?.[1] ?? "" };
+}
+function failed(answer) {
+  return new Error(t(`error.${answer.code ?? "other"}`, { countries: countries(), ...answer.values }));
 }
 async function make(quality, doing) {
   const res = await fetch("/api/render", { method: "POST", headers: { "Content-Type": "application/json" },
                                            body: JSON.stringify(request(quality)) });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error);
+  if (!res.ok) throw failed(data);
   for (;;) {
     const job = await getJson(`/api/jobs/${data.job}`);
     if (job.status === "done") return job.files;
-    if (job.status === "error") throw new Error(job.error);
+    if (job.status === "error") throw failed(job);
     say(job.ahead ? t("waiting", { n: job.ahead }) : doing);
     await wait(400);
   }
@@ -304,13 +380,15 @@ async function make(quality, doing) {
 async function working(task) {
   if (busy) return;
   busy = true;
-  $("sheet").classList.add("busy"); $("controls").inert = true; $("window").inert = true;
-  for (const id of ["create", "pdf", "png", "edit"]) $(id).disabled = true;
+  $("sheet").classList.add("busy");
+  for (const id of ["find", "controls", "window"]) $(id).inert = true;
+  for (const id of ["create", "pdf", "png", "edit", "copy"]) $(id).disabled = true;
   let failure = "";
   try { await task(); } catch (e) { failure = e instanceof TypeError ? t("errServer") : e.message; }
   busy = false;
-  $("sheet").classList.remove("busy"); $("controls").inert = false; $("window").inert = false;
-  for (const id of ["create", "pdf", "png", "edit"]) $(id).disabled = false;
+  $("sheet").classList.remove("busy");
+  for (const id of ["find", "controls", "window"]) $(id).inert = false;
+  for (const id of ["create", "pdf", "png", "edit", "copy"]) $(id).disabled = false;
   if (failure) say(failure, true);
 }
 $("create").addEventListener("click", () => {
@@ -344,8 +422,19 @@ function edit() {
 }
 $("edit").addEventListener("click", () => { edit(); $("create").focus(); });
 
+$("copy").addEventListener("click", async () => {
+  save();
+  try { await navigator.clipboard.writeText(location.href); say(t("copied")); }
+  catch { say(location.href); }              // the browser said no: show it instead
+});
+
 // --- start -----------------------------------------------------------------------------------
-await document.fonts.load('16px "Poster"');
+translate();
+await Promise.all(Object.entries(options.fonts).map(async ([name, url]) => {
+  const face = new FontFace(name, `url(${url})`);
+  document.fonts.add(face);
+  await face.load().catch(console.warn);
+}));
 draw(); drawControls();
 try {
   const { createMap } = await import("/map.js");
@@ -362,7 +451,7 @@ try {
     },
   });
   draw();
-  map.raw().getCanvas().ariaLabel = t("mapLabel");
+  translate();
   map.setMarker(state.marker);
   share = map.outside();
 } catch (error) {

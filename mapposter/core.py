@@ -7,14 +7,19 @@ from pathlib import Path
 import geopandas as gpd
 
 from . import area as area_mod
-from .layers import LAYERS, THEMES, select_layers
+from .layers import LAYERS, PALETTES, THEMES, select_layers
 from .local_data import LocalDataError
 from .overpass import ServersBusy
-from .render import Texts, coords_text, fetch_layers, layout, missing_letters, render
+from .render import FALLBACK_FONT, Texts, coords_text, fetch_layers, layout, missing_letters, render
 
 
 class PosterError(ValueError):
-    """A problem with the request that the user can fix (bad name, bad value)."""
+    """A problem with the request that the user can fix (bad name, bad value).
+    `code` and `values` let the web page say it in the reader's language."""
+
+    def __init__(self, message, code="other", **values):
+        super().__init__(message)
+        self.code, self.values = code, values
 
 
 def layers_for(theme="default", show=(), hide=(), only=None):
@@ -42,20 +47,23 @@ def check_font(texts, font):
         raise PosterError(f"The font {font!r} is not installed.") from e
     if missing:
         raise PosterError(f"The font {font!r} can't draw {' '.join(missing)}. "
-                          "Use other letters, or a font that has them.")
+                          "Use other letters, or a font that has them.",
+                          "letters", letters=" ".join(missing))
 
 
 def check_marker(marker, frame):
     lat, lon = marker
     point = gpd.GeoSeries(gpd.points_from_xy([lon], [lat]), crs="EPSG:4326").to_crs(frame.crs)
     if not point.iloc[0].within(frame.box()):
-        raise PosterError("The marker is outside the map. Move it, or use a bigger radius.")
+        raise PosterError("The marker is outside the map. Move it, or use a bigger radius.",
+                          "marker")
 
 
 def make_poster(*, place=None, center=None, radius=None, theme="default", show=(),
                 hide=(), only=None, result=None, pad=0.08, orientation="auto",
                 size="30x40", title=None, subtitle=None, no_coords=False, legend=False,
-                marker=None, font="DejaVu Sans", out=None, preview=False, log=print):
+                marker=None, font=FALLBACK_FONT, palette="cream", words=None, out=None,
+                preview=False, log=print):
     """Make one poster. Returns the list of files written.
 
     Give a place, a center (lat, lon), or both. `only` picks exact layers
@@ -63,6 +71,8 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
     """
     if not place and not center:
         raise PosterError("Give a place or a centre point.")
+    if palette not in PALETTES:
+        raise PosterError(f"Unknown palette {palette!r}. Valid palettes: {', '.join(PALETTES)}")
     layers = layers_for(theme, show, hide, only)
     explicit = set(only or show)
 
@@ -87,7 +97,7 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
         frame, how = area_mod.make_frame(area, aspect, center, radius, pad)
         area_mod.check_frame(frame)
     except area_mod.UnsupportedPlace as e:
-        raise PosterError(str(e)) from e
+        raise PosterError(str(e), "place") from e
     if marker:
         check_marker(marker, frame)
     log(f"Map frame: {frame.width / 1000:.1f} x {frame.height / 1000:.1f} km, "
@@ -118,16 +128,17 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
     try:
         data = fetch_layers(layers, frame, area.boundary if area else None, log=log)
     except (ServersBusy, LocalDataError) as e:
-        raise PosterError(str(e)) from e
+        raise PosterError(str(e), e.code) from e
 
     if not any(len(found) for found in data.values()):
         raise PosterError("Nothing you picked was found in this area. "
-                          "Pick more to show, or use a bigger radius.")
+                          "Pick more to show, or use a bigger radius.", "nothing")
 
     log("Drawing ...")
     suffix = f"_{size}" + ("_landscape" if landscape else "")
     out_base = out or str(Path("out") / (area_mod.slug(texts.title or place or "poster") + suffix))
     files = render(layers, data, frame, texts, out_base, size=size, landscape=landscape,
-                   marker=marker, legend=legend, font=font, preview=preview)
+                   marker=marker, legend=legend, font=font, preview=preview,
+                   palette=palette, words=words)
     log("Done: " + "  ".join(files))
     return files

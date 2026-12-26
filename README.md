@@ -207,6 +207,22 @@ to change the title, font, legend or marker) skips the download. Changing layers
 size, orientation, padding or radius asks for a different area or different data,
 so it downloads again. Use preview quality while trying things out.
 
+## Your own map data (Denmark)
+
+Instead of asking the public servers, mapposter can read a data file on your own
+computer, made by the separate `osm-pipeline` project. Install the extra it needs once,
+then say where the data is (the folder with `latest.json` in it):
+
+```bash
+.venv/bin/pip install -e '.[local]'
+export MAPPOSTER_DATA=~/osm-pipeline/data/published
+```
+
+The commands stay the same, and the log says which version of the data was used. Place
+names are still looked up online. The data covers Denmark: a map that is mostly outside
+it is refused, and one that crosses the border gets a note in the log, because the other
+side is blank or looks like sea. Unset `MAPPOSTER_DATA` to go back to the servers.
+
 ## Tests
 
 ```bash

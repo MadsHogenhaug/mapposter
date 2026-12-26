@@ -17,7 +17,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 from osmnx._errors import InsufficientResponseError  # noqa: E402
 
-from . import overpass  # noqa: E402
+from . import local_data, overpass  # noqa: E402
 from .layers import PALETTES, draw_layer  # noqa: E402
 from .sea import sea_polygons  # noqa: E402
 
@@ -108,7 +108,10 @@ def _empty(crs="EPSG:4326"):
     return gpd.GeoDataFrame(geometry=[], crs=crs)
 
 
-def fetch_features(polygon, tags, draw_tags=()):
+def fetch_features(polygon, tags, draw_tags=(), log=print):
+    published = local_data.folder()
+    if published:
+        return local_data.fetch(published, polygon, tags, draw_tags, log)
     overpass.keep_tags = {*tags, *draw_tags}
     try:
         return ox.features_from_polygon(polygon, tags=tags)
@@ -148,7 +151,7 @@ def match_tags(gdf, tags):
 
 
 def fetch_layers(layers, frame, boundary=None, log=print):
-    """Fetch all layers for the frame in one Overpass request, then split the
+    """Fetch all layers for the frame in one request, then split the
     result per layer. Returns {name: GeoDataFrame in frame.crs}."""
     tag_sets = {}
     for layer in layers:
@@ -161,9 +164,10 @@ def fetch_layers(layers, frame, boundary=None, log=print):
     everything = _empty(frame.crs)
     overpass.log = log
     if tag_sets:
-        log(f"  one request for: {', '.join(tag_sets)} (can take a few minutes) ...")
+        wait = "" if local_data.folder() else " (can take a few minutes)"
+        log(f"  one request for: {', '.join(tag_sets)}{wait} ...")
         everything = fetch_features(frame.polygon_wgs84(), merge_tags(tag_sets.values()),
-                                    [t for layer in layers for t in layer.draw_tags])
+                                    [t for layer in layers for t in layer.draw_tags], log)
         if len(everything):
             everything = everything.to_crs(frame.crs)
         log(f"  got {len(everything):,} features")

@@ -10,7 +10,8 @@ requires-python = ">=3.11"
 dependencies = ["osmnx>=2.0", "matplotlib>=3.11"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "duckdb>=2.0"]
+local = ["duckdb>=2.0"]
 
 [project.scripts]
 poster = "mapposter.cli:main"
@@ -20,7 +21,7 @@ poster-web = "mapposter.web:main"
 packages = ["mapposter"]
 
 [tool.setuptools.package-data]
-mapposter = ["web.html"]
+mapposter = ["web.html", "denmark.geojson"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

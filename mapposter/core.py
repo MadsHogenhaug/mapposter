@@ -8,6 +8,7 @@ import geopandas as gpd
 
 from . import area as area_mod
 from .layers import LAYERS, THEMES, select_layers
+from .local_data import LocalDataError
 from .overpass import ServersBusy
 from .render import Texts, coords_text, fetch_layers, layout, missing_letters, render
 
@@ -116,7 +117,7 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
     log("Fetching OpenStreetMap data ...")
     try:
         data = fetch_layers(layers, frame, area.boundary if area else None, log=log)
-    except ServersBusy as e:
+    except (ServersBusy, LocalDataError) as e:
         raise PosterError(str(e)) from e
 
     if not any(len(found) for found in data.values()):

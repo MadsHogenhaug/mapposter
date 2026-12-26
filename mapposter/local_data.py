@@ -39,6 +39,10 @@ class Country:
     path: Path          # features.parquet
     border: object      # shapely shape, longitude/latitude
 
+    @property
+    def key(self):
+        return self.name.lower()
+
 
 def folder():
     """The folder with your data, or None to use the Overpass servers."""

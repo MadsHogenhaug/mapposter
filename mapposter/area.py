@@ -1,6 +1,6 @@
 """Place name -> boundary -> map frame.
 
-The frame is the rectangle the map shows, in metres (UTM). By default it is
+The frame is the rectangle the map shows, in metres. By default it is
 the area's boundary, padded and stretched to the poster's map proportions.
 A centre point and radius override that, and are the fallback for places
 with no boundary (a hamlet, an address).
@@ -13,12 +13,13 @@ from dataclasses import dataclass
 import geopandas as gpd
 import osmnx as ox
 from osmnx._errors import InsufficientResponseError
+from pyproj import CRS
 from shapely.geometry import Point, box
 
 DEFAULT_RADIUS = 3000      # metres, half the map width, when there is no boundary
 LARGE_FRAME_M = 25_000     # wider than this: dense layers are dropped
 MAX_FRAME_M = 150_000      # longest side; bigger maps take too much data and memory
-MIN_LAT, MAX_LAT = -80, 84 # UTM, the map projection used, stops here
+MIN_LAT, MAX_LAT = -80, 84 # closer to the poles there is little to draw
 MIN_BOUNDARY_M = 1_000     # boundaries smaller than this get centre + radius instead
 
 
@@ -78,7 +79,7 @@ def slug(text):
 
 @dataclass
 class Frame:
-    crs: object         # projected CRS (metres)
+    crs: object         # projection in metres, see local_crs
     xmin: float
     ymin: float
     xmax: float
@@ -130,18 +131,20 @@ def center_bounds(cx, cy, radius, aspect):
     return cx - radius, cy - radius * aspect, cx + radius, cy + radius * aspect
 
 
-def utm_crs(lat, lon):
+def local_crs(lat, lon):
+    """A map projection centred on the poster, so north is straight up. (The usual fixed
+    zones tilt it by up to 3 degrees near their edges.)"""
     if not MIN_LAT <= lat <= MAX_LAT:
         raise UnsupportedPlace(f"That is too close to the pole: the latitude must be "
                                f"between {MIN_LAT} and {MAX_LAT}.")
-    return gpd.GeoSeries([Point(lon, lat)], crs="EPSG:4326").estimate_utm_crs()
+    return CRS.from_proj4(f"+proj=tmerc +lat_0={lat:.6f} +lon_0={lon:.6f} +ellps=WGS84 +units=m")
 
 
 def boundary_shape(area):
     """'landscape' if the boundary is clearly wider than tall, else 'portrait'."""
     if area is None or area.boundary is None:
         return "portrait"
-    b = area.boundary.to_crs(utm_crs(area.lat, area.lon)).total_bounds
+    b = area.boundary.to_crs(local_crs(area.lat, area.lon)).total_bounds
     return "landscape" if (b[2] - b[0]) > 1.15 * (b[3] - b[1]) else "portrait"
 
 
@@ -166,7 +169,7 @@ def make_frame(area, aspect, center=None, radius=None, pad=0.08):
     Returns (frame, how) where how describes the choice for the user.
     """
     lat, lon = center if center else (area.lat, area.lon)
-    crs = utm_crs(lat, lon)
+    crs = local_crs(lat, lon)
     if center or radius or area is None or area.boundary is None:
         r = radius or DEFAULT_RADIUS
         c = gpd.GeoSeries([Point(lon, lat)], crs="EPSG:4326").to_crs(crs).iloc[0]
@@ -175,6 +178,9 @@ def make_frame(area, aspect, center=None, radius=None, pad=0.08):
         else:
             how = f"centre + {r:.0f} m radius"
         return Frame(crs, *center_bounds(c.x, c.y, r, aspect)), how
+    west, south, east, north = area.boundary.total_bounds
+    if east - west <= 180:
+        crs = local_crs((south + north) / 2, (west + east) / 2)
     bounds = area.boundary.to_crs(crs).total_bounds
     if max(bounds[2] - bounds[0], bounds[3] - bounds[1]) < MIN_BOUNDARY_M:
         # a square, a building: fitting it would give a uselessly tiny map

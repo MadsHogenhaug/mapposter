@@ -39,6 +39,11 @@ SIDE_MARGIN = 0.07   # of the short side, on all four sides
 TEXT_BAND = 0.21     # height of the text band below the map, as a fraction of the
                      # long side, so landscape pages get the same room for text
 
+# The text band: how high in the band (0-1), and font size in points per cm of short side.
+TEXT_LINES = {"title": (0.62, 1.75), "subtitle": (0.36, 0.55), "coords": (0.23, 0.42),
+              "credit": (0.13, 0.3)}
+DIVIDER_AT, DIVIDER_HALF = 0.47, 0.06     # height in the band; half length, of the short side
+
 # Required on every poster by the map data's licence (ODbL), address included.
 CREDIT = "© OpenStreetMap contributors   ·   openstreetmap.org/copyright"
 
@@ -246,24 +251,26 @@ def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
 
     # Text block under the map
     max_w = rect[2]
-    divider_half = 0.06 * short_cm / w_cm  # same physical length on any page
+    divider_half = DIVIDER_HALF * short_cm / w_cm  # same physical length on any page
+    at = {line: band * height for line, (height, _) in TEXT_LINES.items()}
+    points = {line: size * short_cm for line, (_, size) in TEXT_LINES.items()}
     if texts.title:
-        title = fig.text(0.5, band * 0.62, spaced(texts.title), ha="center",
-                         va="center", fontsize=1.75 * short_cm, color=pal["text"],
+        title = fig.text(0.5, at["title"], spaced(texts.title), ha="center",
+                         va="center", fontsize=points["title"], color=pal["text"],
                          parse_math=False)   # "$" is a letter here, not maths
         fit_text(fig, title, texts.title, max_w)
-    fig.add_artist(Line2D([0.5 - divider_half, 0.5 + divider_half], [band * 0.47] * 2,
+    fig.add_artist(Line2D([0.5 - divider_half, 0.5 + divider_half], [band * DIVIDER_AT] * 2,
                           transform=fig.transFigure, color=pal["text"], linewidth=0.6 * s))
     if texts.subtitle:
-        sub = fig.text(0.5, band * 0.36, spaced(texts.subtitle), ha="center",
-                       va="center", fontsize=0.55 * short_cm, color=pal["text"],
+        sub = fig.text(0.5, at["subtitle"], spaced(texts.subtitle), ha="center",
+                       va="center", fontsize=points["subtitle"], color=pal["text"],
                        parse_math=False)
         fit_text(fig, sub, texts.subtitle, max_w)
     if texts.coords:
-        fig.text(0.5, band * 0.23, texts.coords, ha="center", va="center",
-                 fontsize=0.42 * short_cm, color=pal["text_light"])
-    fig.text(0.5, band * 0.13, CREDIT, ha="center", va="center",
-             fontsize=0.3 * short_cm, color=pal["text_light"])
+        fig.text(0.5, at["coords"], texts.coords, ha="center", va="center",
+                 fontsize=points["coords"], color=pal["text_light"])
+    fig.text(0.5, at["credit"], CREDIT, ha="center", va="center",
+             fontsize=points["credit"], color=pal["text_light"])
 
     Path(out_base).parent.mkdir(parents=True, exist_ok=True)
     if preview:

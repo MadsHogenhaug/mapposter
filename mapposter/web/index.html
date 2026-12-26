@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map poster</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main>
+  <form id="controls" autocomplete="off">
+    <h1 data-t="app"></h1>
+
+    <div class="field search">
+      <label for="search" data-t="place"></label>
+      <input type="text" id="search" role="combobox" aria-expanded="false" aria-autocomplete="list"
+             aria-controls="suggestions" spellcheck="false" data-t-placeholder="searchHint">
+      <ul id="suggestions" role="listbox" hidden></ul>
+      <p class="hint" id="searchNote" role="status"></p>
+    </div>
+
+    <fieldset>
+      <legend data-t="style"></legend>
+      <div class="choices" id="themes"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend data-t="text"></legend>
+      <div class="field"><label for="title" data-t="title"></label>
+        <input type="text" id="title" maxlength="60"></div>
+      <div class="field"><label for="subtitle" data-t="subtitle"></label>
+        <input type="text" id="subtitle" maxlength="80"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend data-t="paper"></legend>
+      <div class="paper">
+        <div class="field"><label for="size" data-t="size"></label><select id="size"></select></div>
+        <div class="choices two" id="orientations"></div>
+      </div>
+    </fieldset>
+
+    <details>
+      <summary data-t="more"></summary>
+      <p class="sub" data-t="show"></p>
+      <div id="layers"></div>
+      <p class="sub" data-t="extras"></p>
+      <label class="check"><input type="checkbox" id="coords"> <span data-t="coords"></span></label>
+      <label class="check"><input type="checkbox" id="legend"> <span data-t="legend"></span></label>
+      <label class="check"><input type="checkbox" id="marker"> <span data-t="marker"></span></label>
+      <p class="hint" id="markerHint" data-t="markerHint" hidden></p>
+    </details>
+  </form>
+
+  <section id="stage">
+    <div id="room">
+      <div id="sheet">
+        <div id="window"><div id="map"></div>
+          <div id="key" hidden></div>
+          <div class="zoom">
+            <button type="button" id="zoomIn" data-t-label="zoomIn">+</button>
+            <button type="button" id="zoomOut" data-t-label="zoomOut">−</button>
+          </div>
+        </div>
+        <div class="line" id="lineTitle"></div>
+        <div id="divider"></div>
+        <div class="line" id="lineSubtitle"></div>
+        <div class="line" id="lineCoords"></div>
+        <div class="line" id="lineCredit"></div>
+      </div>
+      <img id="result" alt="" hidden>
+    </div>
+    <p class="hint" id="mapNote"></p>
+    <p class="credit"><span data-t="mapCredit"></span>
+      <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>
+      <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></p>
+  </section>
+
+  <div id="actions">
+    <p id="message" role="status"></p>
+    <button type="button" class="main" id="create" data-t="create"></button>
+    <div id="done" hidden>
+      <button type="button" class="main" id="pdf" data-t="downloadPdf"></button>
+      <button type="button" class="main" id="png" data-t="downloadPng"></button>
+      <button type="button" class="plain" id="edit" data-t="edit"></button>
+    </div>
+  </div>
+</main>
+</body>
+</html>

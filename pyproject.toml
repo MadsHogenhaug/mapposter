@@ -21,7 +21,7 @@ poster-web = "mapposter.web:main"
 packages = ["mapposter"]
 
 [tool.setuptools.package-data]
-mapposter = ["web.html"]
+mapposter = ["web/*", "web/vendor/*", "web/i18n/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

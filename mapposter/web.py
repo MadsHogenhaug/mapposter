@@ -16,13 +16,42 @@ import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
+import matplotlib
+import shapely
+
+from . import local_data, places
 from .area import LARGE_FRAME_M, MAX_LAT, MIN_LAT, slug
 from .core import PosterError, make_poster
-from .layers import LAYERS, THEMES
-from .render import SIZES_CM
+from .layers import (
+    LAYERS,
+    LIFT_TYPES,
+    PALETTES,
+    ROAD_STYLES,
+    THEMES,
+    WATERWAY_WIDTHS,
+    piste_levels,
+)
+from .render import (
+    CREDIT,
+    DIVIDER_AT,
+    DIVIDER_HALF,
+    SIDE_MARGIN,
+    SIZES_CM,
+    TEXT_BAND,
+    TEXT_LINES,
+)
 
-PAGE = Path(__file__).with_name("web.html")
+WEB_DIR = Path(__file__).with_name("web")
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+                ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+                ".json": "application/json"}
+# Only these files are served: {address: file}. Listed once, at the start.
+STATIC = {f"/{p.relative_to(WEB_DIR).as_posix()}": p
+          for p in sorted(WEB_DIR.rglob("*")) if p.suffix in STATIC_TYPES}
+STATIC["/"] = STATIC.pop("/index.html")
+STATIC["/fonts/DejaVuSans.ttf"] = Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"
 OUT_DIR = Path("out/web")
 
 # How the layers are grouped on the page (every layer must appear once, or be in
@@ -35,7 +64,7 @@ GROUPS = [
     ("Skiing", ["pistes", "lifts"]),
 ]
 NOT_ON_PAGE = {"boundary"}   # needs a place name, and the page only has coordinates
-LABELS = {
+LABELS = {      # for error messages; the page has its own names, in web/i18n/
     "sea": "Sea / ocean", "waterways": "Rivers & streams", "water": "Lakes",
     "pistes": "Ski slopes", "lifts": "Ski lifts",
 }
@@ -48,15 +77,61 @@ JOBS_LOCK = threading.Lock()
 
 
 def options():
+    """What the page needs to know. The live map draws with the same colours, widths and
+    proportions as the poster, so they all come from here."""
     return {
-        "groups": [{"name": g, "layers": [
-            {"name": n, "label": LABELS.get(n, n.capitalize()),
-             "description": LAYERS[n].description} for n in names]}
-            for g, names in GROUPS],
-        "themes": {name: list(t.layers) for name, t in THEMES.items()},
-        "sizes": list(SIZES_CM),
+        "groups": [{"name": g, "layers": names} for g, names in GROUPS],
+        "layers": {name: {"color": lyr.color, "width": lyr.width, "zorder": lyr.zorder,
+                          "dense": lyr.dense} for name, lyr in LAYERS.items()},
+        "themes": {name: {"layers": list(t.layers), "overrides": t.overrides}
+                   for name, t in THEMES.items()},
+        "palettes": PALETTES,
+        "roads": ROAD_STYLES, "waterways": WATERWAY_WIDTHS,
+        "sizes": SIZES_CM,
+        "sheet": {"margin": SIDE_MARGIN, "band": TEXT_BAND, "lines": TEXT_LINES,
+                  "divider": [DIVIDER_AT, DIVIDER_HALF], "credit": CREDIT},
         "radius": [MIN_RADIUS, MAX_RADIUS],
+        "large": LARGE_FRAME_M,
+        "maxOutside": local_data.MAX_OUTSIDE,
+        "local": local_data.folder() is not None,
     }
+
+
+def coverage():
+    """Where there is map data: the countries' names and their borders as GeoJSON."""
+    data = local_data.folder()
+    found = local_data.countries(data) if data else []
+    return {"countries": [c.key for c in found],
+            "borders": [json.loads(shapely.to_geojson(c.border)) for c in found]}
+
+
+SKI_TAGS = {"piste:type": "downhill", "aerialway": LIFT_TYPES}
+
+
+def ski(bbox):
+    """Slopes and lifts inside "west,south,east,north", which the background map lacks."""
+    try:
+        west, south, east, north = map(float, bbox.split(","))
+    except ValueError:
+        raise PosterError("bbox must be west,south,east,north") from None
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90
+            and east - west <= 5 and north - south <= 3):
+        raise PosterError("bbox is empty or too big")
+    features, data = [], local_data.folder()
+    if data:
+        try:
+            found = local_data.fetch(data, shapely.box(west, south, east, north), SKI_TAGS,
+                                     ("piste:difficulty",), log=lambda line: None)
+        except local_data.LocalDataError:      # mostly outside the data: nothing to show
+            found = None
+        if found is not None and len(found):
+            found["level"] = piste_levels(found).where(found["aerialway"].isna(), "lift")
+            shapes = shapely.set_precision(found.geometry.values, 0.00001, mode="pointwise")
+            features = [{"type": "Feature", "properties": {"level": level},
+                         "geometry": json.loads(shapely.to_geojson(shape))}
+                        for level, shape in zip(found["level"], shapes)
+                        if shape.geom_type != "Point"]
+    return {"type": "FeatureCollection", "features": features}
 
 
 def _number(body, key, lo, hi, required=True):
@@ -195,11 +270,19 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
-        if path == "/":
-            return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-        if path == "/api/options":
-            return self._send(200, options())
+        address = urlsplit(self.path)
+        path, query = address.path, parse_qs(address.query, keep_blank_values=True)
+        if path in STATIC:
+            file = STATIC[path]
+            return self._send(200, file.read_bytes(), STATIC_TYPES.get(file.suffix, "font/ttf"))
+        lookups = {"/api/options": options, "/api/coverage": coverage,
+                   "/api/places": lambda: {"places": places.search(query.get("q", [""])[0])},
+                   "/api/ski": lambda: ski(query.get("bbox", [""])[0])}
+        if path in lookups:
+            try:
+                return self._send(200, lookups[path]())
+            except (PosterError, local_data.LocalDataError) as e:
+                return self._send(400, {"error": str(e)})
         if path.startswith("/api/jobs/"):
             job_id = path.rsplit("/", 1)[-1]
             if job_id not in JOBS:
@@ -211,8 +294,10 @@ class Handler(BaseHTTPRequestHandler):
             if not SAFE_NAME.match(name) or not file.is_file():
                 return self._send(404, {"error": "no such file"})
             ext = name.rsplit(".", 1)[-1]
+            how = "attachment" if "download" in query else "inline"
+            nice = re.sub(r"_[0-9a-f]{10}(?=[_.])", "", name)     # without the job's number
             return self._send(200, file.read_bytes(), CONTENT_TYPES[ext],
-                              {"Content-Disposition": f'inline; filename="{name}"'})
+                              {"Content-Disposition": f'{how}; filename="{nice}"'})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):

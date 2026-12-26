@@ -64,6 +64,10 @@ MINOR_ROADS = {
     "tertiary", "tertiary_link", "residential", "unclassified",
     "living_street", "road", "pedestrian",
 }
+# Drawing sizes the web page's live map uses too. Line widths are at 30 cm poster width.
+WATERWAY_WIDTHS = {"stream": 0.5, "canal": 0.8, "river": 1.8}
+ROAD_STYLES = {"service": ("road_minor", 0.45), "minor": ("road_minor", 0.75),
+               "major": ("road_major", 1.4)}
 PATH_TYPES = ["footway", "path", "track", "cycleway", "bridleway", "steps"]
 
 
@@ -126,7 +130,7 @@ def draw_waterways(ax, gdf, layer, pal, s):
     ww = lines(gdf)
     if not len(ww) or "waterway" not in ww.columns:
         return
-    for kind, width in (("stream", 0.5), ("canal", 0.8), ("river", 1.8)):
+    for kind, width in WATERWAY_WIDTHS.items():
         plot_if_any(ww[ww["waterway"] == kind], ax, color=pal[layer.color],
                     linewidth=width * s, zorder=layer.zorder)
 
@@ -160,12 +164,9 @@ def draw_roads(ax, gdf, layer, pal, s):
     if not len(roads) or "highway" not in roads.columns:
         return
     hw = roads["highway"].map(first)
-    styles = (
-        (hw == "service", "road_minor", 0.45),
-        (hw.isin(MINOR_ROADS), "road_minor", 0.75),
-        (hw.isin(MAJOR_ROADS), "road_major", 1.4),
-    )
-    for mask, color, width in styles:
+    masks = {"service": hw == "service", "minor": hw.isin(MINOR_ROADS), "major": hw.isin(MAJOR_ROADS)}
+    for kind, mask in masks.items():
+        color, width = ROAD_STYLES[kind]
         plot_if_any(roads[mask], ax, color=pal[color], linewidth=width * s,
                     zorder=layer.zorder)
 

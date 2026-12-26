@@ -12,8 +12,8 @@ Usage, options and setup: see README.md.
   is visible to anyone, so keep personal and work details out). Pushes go over SSH with a
   key used by this repo only (`core.sshCommand` in the repo's local git config). Never
   push with, or add, any other account or remote, and don't use the `gh` CLI here: it
-  may be signed in to a different account. Commits use a repo-local identity with no
-  email (`git config --local`); keep it that way.
+  may be signed in to a different account. Commits use the owner's GitHub
+  noreply address (`git config --local user.email`), never a real email address.
 - Code, help text and docs are in English.
 
 ## Structure

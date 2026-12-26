@@ -174,11 +174,12 @@ function drawNotes() {
   const km = 2 * state.radius / 1000;
   const notes = [t("wide", { km: km < 10 ? km.toFixed(1) : Math.round(km) })];
   const left = state.layers.filter(n => !shownLayers().includes(n)).map(n => t(`layer.${n}`).toLowerCase());
+  const rough = map && !mapFailed && !map.detailed(), shown = shownLayers();
   if (left.length) notes.push(t("noteLarge", { layers: left.join(` ${t("and")} `) }));
-  else if (map && !mapFailed && !map.detailed() && state.layers.some(n => ["buildings", "roads"].includes(n)))
-    notes.push(t("noteLater"));
+  if (rough && shown.includes("buildings")) notes.push(t("noteLater"));
+  else if (rough && shown.includes("roads")) notes.push(t("noteRoads"));
   if (share > 0.01 && share <= options.maxOutside) notes.push(t("noteOutside"));
-  $("mapNote").textContent = notes.join("  ·  ").replaceAll(".  ·", " ·");
+  $("mapNote").textContent = $("result").hidden ? notes.join(" · ").replaceAll(". ·", " ·") : notes[0];
   if (busy || !$("done").hidden) return;
   $("create").ariaDisabled = String(!!problem());
   say(problem() || (mapFailed ? t("errMap") : ""), !!problem());
@@ -323,6 +324,7 @@ $("create").addEventListener("click", () => {
     $("result").alt = `${state.title} ${state.subtitle}`;
     $("result").hidden = false; $("sheet").style.visibility = "hidden";
     $("create").hidden = true; $("done").hidden = false;
+    drawNotes();
     say(`${t("ready")} ${t("readyNote")}`);
   });
 });
@@ -356,7 +358,7 @@ try {
     onClick(lat, lon) { if (state.marker) change({ marker: [lat, lon] }); },
     onError(error) {
       console.warn(error);
-      if (!mapFailed && !map.raw().isSourceLoaded("tiles")) { mapFailed = true; drawNotes(); }
+      if (!mapFailed) { mapFailed = true; drawNotes(); }
     },
   });
   draw();

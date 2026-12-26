@@ -6,8 +6,8 @@ and it writes a 300 dpi PNG and a vector PDF. Send the PDF to the printer.
 
 Two ways to use it:
 
-- **A web page** on your own computer: fill in coordinates, a radius and tick what
-  to show. Start it with `poster-web`.
+- **A web page** on your own computer: search for a place and arrange the poster on a
+  live map. Start it with `poster-web`.
 - **A command**: `poster "Hainzenberg, Tirol, Österreich" --theme ski`.
 
 ## Setup
@@ -106,13 +106,15 @@ and `poster-web`.)
 poster-web            # then open http://localhost:8765
 ```
 
-A form for the same tool: coordinates (paste `47.2182, 11.9000` straight from
-Google Maps into either box), a radius, what to show (tick boxes, or start from a
-theme), title, size, orientation, an optional marker, and preview or print
-quality. It shows progress while the map data downloads, then the poster with
-links to the PNG and PDF. Files are saved in `out/web/` in the project folder.
+The poster itself is a live map: search for a place, drag and zoom it, pick a style, and
+change the texts. **Create poster** draws the real one, and then you can download it as a
+print-ready PDF or PNG. Files are also kept in `out/web/` in the project folder.
 
-- It remembers your last inputs.
+- Place search, the greyed-out areas without data, and ski slopes on the live map need
+  your own map data (see `MAPPOSTER_DATA`). Without it, drag the map to a place.
+- The live map's background comes from [OpenFreeMap](https://openfreemap.org), so your
+  browser asks their server for the area you look at.
+- The address holds the whole design, so a bookmark brings it back.
 - It listens on 127.0.0.1 only, so other machines can't reach it. `--port` changes
   the port.
 - Posters are made one at a time; a second request waits its turn.
@@ -167,7 +169,7 @@ Layers: `sea`, `meadow`, `farmland`, `parks`, `forest`, `wetland`, `beach`,
 - A map can be up to 150 km on its longest side, between 80° S and 84° N, and can't cross
   the 180° line in the Pacific.
 - Frames over 25 km wide leave out buildings and paths (they get dense and slow);
-  name them in `--show` to keep them. (The web page asks you to untick them instead.)
+  name them in `--show` to keep them. (The web page always leaves them out.)
 
 ### Text and page
 

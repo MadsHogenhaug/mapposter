@@ -35,6 +35,7 @@
   "wide": "{km} km across",
   "noteLarge": "At this distance, {layers} are left out.",
   "noteLater": "Buildings and small roads appear when you create the poster.",
+  "noteRoads": "Small roads appear when you create the poster.",
   "noteOutside": "Part of this map is outside our data and will be blank.",
   "errOutside": "We have no map data here yet. Move the map to {countries}.",
   "errNothing": "Choose at least one thing to show, under More options.",

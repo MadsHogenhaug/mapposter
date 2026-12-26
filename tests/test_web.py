@@ -1,7 +1,13 @@
-"""Web request validation: no network, no server."""
+"""The web page's server: no network."""
+
+import http.client
+import json
+import re
+import threading
 
 import pytest
 
+from mapposter import web
 from mapposter.core import PosterError, layers_for
 from mapposter.layers import LAYERS
 from mapposter.web import GROUPS, NOT_ON_PAGE, SAFE_NAME, options, poster_args
@@ -74,3 +80,75 @@ def test_layers_for_only_keeps_order_and_dedupes():
     assert [lyr.name for lyr in layers_for(only=["roads", "forest", "roads"])] == ["roads", "forest"]
     with pytest.raises(PosterError):
         layers_for(only=["nope"])
+
+
+# --- what the page asks for ------------------------------------------------------------
+
+@pytest.fixture
+def ask():
+    """ask(address) -> (status, headers, body) from a real server on a free port."""
+    server = web.ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def get(address):
+        con = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+        con.request("GET", address)
+        answer = con.getresponse()
+        return answer.status, answer.headers, answer.read()
+
+    yield get
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("address, kind", [
+    ("/", "text/html"), ("/app.js", "text/javascript"), ("/map.js", "text/javascript"),
+    ("/style.css", "text/css"), ("/vendor/maplibre-gl.mjs", "text/javascript"),
+    ("/i18n/en.json", "application/json"), ("/fonts/DejaVuSans.ttf", "font/ttf"),
+])
+def test_page_files(ask, address, kind):
+    status, headers, body = ask(address)
+    assert status == 200 and headers["Content-Type"].startswith(kind) and body
+
+
+@pytest.mark.parametrize("address", ["/web.py", "/../web.py", "/%2e%2e/web.py", "/vendor/", "/index.html"])
+def test_nothing_else_is_served(ask, address):
+    assert ask(address)[0] == 404
+
+
+def test_lookups_without_local_data(ask, monkeypatch):
+    monkeypatch.delenv("MAPPOSTER_DATA", raising=False)
+    assert json.loads(ask("/api/options")[2])["local"] is False
+    assert json.loads(ask("/api/coverage")[2]) == {"countries": [], "borders": []}
+    assert json.loads(ask("/api/places?q=ribe")[2]) == {"places": []}
+    assert json.loads(ask("/api/ski?bbox=11,47,12,48")[2])["features"] == []
+
+
+@pytest.mark.parametrize("bbox", ["", "1,2,3", "a,b,c,d", "12,47,11,48", "0,0,90,80", "nan,1,2,3"])
+def test_bad_ski_area(ask, bbox):
+    assert ask(f"/api/ski?bbox={bbox}")[0] == 400
+
+
+def test_download_name(ask, monkeypatch, tmp_path):
+    monkeypatch.setattr(web, "OUT_DIR", tmp_path)
+    (tmp_path / "ribe_30x40_0123456789.pdf").write_bytes(b"pdf")
+    shown, saved = ask("/files/ribe_30x40_0123456789.pdf"), ask("/files/ribe_30x40_0123456789.pdf?download")
+    assert shown[1]["Content-Disposition"].startswith("inline")
+    assert saved[1]["Content-Disposition"] == 'attachment; filename="ribe_30x40.pdf"'
+
+
+def test_every_text_the_page_uses_exists():
+    words = json.loads((web.WEB_DIR / "i18n" / "en.json").read_text())
+    page = (web.WEB_DIR / "index.html").read_text()
+    used = set(re.findall(r'data-t(?:-\w+)?="(\w+)"', page))
+    used |= set(re.findall(r'\bt\("([\w.]+)"', (web.WEB_DIR / "app.js").read_text()))
+    used |= {f"theme.{t}" for t in options()["themes"]}
+    used |= {f"layer.{n}" for g in options()["groups"] for n in g["layers"]}
+    used |= {f"group.{g['name']}" for g in options()["groups"]}
+    assert used <= set(words)
+
+
+def test_live_map_knows_every_layer():
+    code = (web.WEB_DIR / "map.js").read_text()
+    for name in (n for _, names in GROUPS for n in names):
+        assert re.search(rf'^  {name}: \[|name === "{name}"', code, re.M), name

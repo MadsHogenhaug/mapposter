@@ -4,8 +4,8 @@ import * as maplibregl from "/vendor/maplibre-gl.mjs";
 
 const TILES = "https://tiles.openfreemap.org/planet";
 // A poster shows far more detail than a screen map of the same size. So the map is laid
-// out this many times bigger and shrunk with CSS, which makes it load the finer tiles.
-const DETAIL = 5;
+// out about this many pixels wide and shrunk with CSS, which makes it load finer tiles.
+const LAID_OUT = 2600;
 const DETAILED_ZOOM = 13;        // from here the tiles have buildings and small roads
 const EARTH = 40075016.7;        // metres around the equator
 
@@ -110,7 +110,7 @@ export function createMap(options, coverage, view, { onMove, onClick, onError })
   const outside = covered.length
     ? { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [world, ...covered] } }
     : EMPTY;
-  let map = null, look = null, radius = view.radius, ski = EMPTY, marker = EMPTY, placing = false;
+  let map = null, look = null, detail = 1, radius = view.radius, ski = EMPTY, marker = EMPTY, placing = false;
 
   const style = () => ({
     version: 8,
@@ -142,17 +142,18 @@ export function createMap(options, coverage, view, { onMove, onClick, onError })
   return {
     /** Size on screen, and what to draw. pxPerPt: screen pixels per printed point. */
     update(width, height, nextLook) {
-      const resized = box.clientWidth !== Math.round(width * DETAIL) || box.clientHeight !== Math.round(height * DETAIL);
-      look = { ...nextLook, scale: nextLook.scale * DETAIL };
+      detail = Math.max(LAID_OUT / width, 3);
+      const resized = box.clientWidth !== Math.round(width * detail) || box.clientHeight !== Math.round(height * detail);
+      look = { ...nextLook, scale: nextLook.scale * detail };
       if (resized) {
-        box.style.width = `${Math.round(width * DETAIL)}px`;
-        box.style.height = `${Math.round(height * DETAIL)}px`;
-        box.style.transform = `scale(${1 / DETAIL})`;
+        box.style.width = `${Math.round(width * detail)}px`;
+        box.style.height = `${Math.round(height * detail)}px`;
+        box.style.transform = `scale(${1 / detail})`;
       }
       if (!map) {
         map = new maplibregl.Map({
           container: box, style: style(), center: [view.lon, view.lat], zoom: zoomFor(radius, view.lat),
-          pixelRatio: Math.max(devicePixelRatio, 1.5) / DETAIL, attributionControl: false,
+          pixelRatio: Math.max(devicePixelRatio, 1.5) / detail, attributionControl: false,
           dragRotate: false, pitchWithRotate: false, maxPitch: 0, touchPitch: false,
           fadeDuration: 0, renderWorldCopies: false,
         });
@@ -166,10 +167,13 @@ export function createMap(options, coverage, view, { onMove, onClick, onError })
           onMove();
         });
         map.on("click", e => onClick(e.lngLat.lat, e.lngLat.lng));
-        map.on("error", e => onError(e.error));
+        let anyTile = false;      // one missing tile is fine, none at all is not
+        map.on("data", e => { if (e.sourceId === "tiles" && e.tile) anyTile = true; });
+        map.on("error", e => { if (!anyTile) onError(e.error); });
         return;
       }
       if (resized) hold(() => {
+        map.setPixelRatio(Math.max(devicePixelRatio, 1.5) / detail);
         map.resize();
         limits();
         map.jumpTo({ zoom: zoomFor(radius, map.getCenter().lat) });

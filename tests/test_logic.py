@@ -6,7 +6,7 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import LineString, Point, box
 
-from mapposter.area import center_bounds, default_texts, fit_bounds, slug
+from mapposter.area import center_bounds, default_texts, fit_bounds, make_frame, slug
 from mapposter.layers import LAYERS, THEMES, parse_names, select_layers
 from mapposter.render import layout, match_tags, merge_tags
 from mapposter.sea import sea_polygons
@@ -218,3 +218,12 @@ def test_coast_in_several_pieces():
 def test_no_coast_no_sea():
     assert sea_polygons([], FRAME) == []
     assert sea_polygons([LineString([(20, 20), (30, 30)])], FRAME) == []
+
+
+def test_north_is_straight_up():
+    """At the edge of a standard map zone, north used to lean over by about 2 degrees."""
+    frame, _ = make_frame(None, 1.3, center=(47.2, 11.9), radius=3000)
+    points = gpd.GeoSeries(gpd.points_from_xy([11.9, 11.9], [47.19, 47.21]), crs="EPSG:4326").to_crs(frame.crs)
+    assert abs(points.iloc[0].x - points.iloc[1].x) < 0.01
+    lat, lon = frame.center_latlon()
+    assert (round(lat, 6), round(lon, 6)) == (47.2, 11.9)

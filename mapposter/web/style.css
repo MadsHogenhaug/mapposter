@@ -31,12 +31,12 @@ input[type=text], select { width: 100%; height: 42px; padding: 0 11px; border: 1
 #suggestions small { display: block; color: var(--muted); font-size: 13px; }
 
 .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.choices.two { grid-template-columns: 1fr 1fr; }
+.choices.two { grid-template-columns: 5fr 6fr; }
 .choices button, .plain { height: 42px; border: 1px solid #8D887E; border-radius: 6px; background: #fff;
        color: var(--ink); font: inherit; cursor: pointer; padding: 0 6px; }
 .choices button:hover, .plain:hover { background: #F1F0EC; }
 .choices button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
-.paper { display: grid; grid-template-columns: 118px 1fr; gap: 8px; align-items: end; }
+.paper { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: end; }
 .paper .field { margin: 0; }
 .paper select { padding: 0 4px 0 8px; }
 .paper .choices button { padding: 0 2px; font-size: 14px; }
@@ -57,6 +57,7 @@ summary { cursor: pointer; display: list-item; }
 .main:hover { background: #1A4459; }
 .main[aria-disabled=true] { background: #8F9BA0; cursor: not-allowed; }
 #done { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#done .main { padding: 0 4px; font-size: 15px; white-space: nowrap; }
 #done .plain { grid-column: 1 / -1; }
 
 #stage { grid-area: stage; display: flex; flex-direction: column; min-width: 0; min-height: 0;
@@ -68,7 +69,7 @@ summary { cursor: pointer; display: list-item; }
 #window { position: absolute; overflow: hidden; }
 #window::after { content: ""; position: absolute; inset: 0; border: 1px solid; pointer-events: none; }
 /* The map is drawn much bigger than it is shown, so it loads the fine detail that a
-   poster has: see DETAIL in map.js. */
+   poster has: see LAID_OUT in map.js. */
 #map { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .zoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 4px; }
 .zoom button { width: 40px; height: 40px; border: 0; border-radius: 6px; background: #fff; color: #23211E;

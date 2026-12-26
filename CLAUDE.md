@@ -22,15 +22,22 @@ Usage, options and setup: see README.md.
   layer selection -> fetch -> render), shared by the CLI and the web page. User errors
   raise `PosterError`; progress goes to a `log` callback.
 - `mapposter/cli.py`: the `poster` command; parses arguments, calls `make_poster`.
-- `mapposter/web.py` + `web.html`: `poster-web`, a standard-library HTTP server on
-  127.0.0.1:8765. `POST /api/render` validates (`poster_args`) and queues a job; one
+- `mapposter/web/`: the page, plain HTML/CSS/JavaScript without a build step. `app.js`
+  keeps the design (in the address after `#`), `map.js` draws the live map with MapLibre
+  (in `vendor/`) on OpenFreeMap tiles, `i18n/` has every text. Colours, line widths and
+  page proportions come from `/api/options`, so change them in Python only. `PARTS` in
+  `map.js` says which background features each layer is; a new layer needs an entry.
+- `mapposter/places.py`: search-as-you-type in the `places.parquet` files of the local
+  data. (The public Nominatim server forbids that.)
+- `mapposter/web.py`: `poster-web`, a standard-library HTTP server on 127.0.0.1:8765. `POST /api/render` validates (`poster_args`) and queues a job; one
   worker thread renders jobs in turn (osmnx/matplotlib aren't thread-safe); the page
   polls `GET /api/jobs/<id>`; files are served from `out/web/` by safe name only.
   `GROUPS`/`LABELS` in web.py decide how layers appear on the page; a new layer must
-  be added to `GROUPS`, or to `NOT_ON_PAGE` (a test checks this). The page sends the last
+  be added to `GROUPS`, or to `NOT_ON_PAGE` (a test checks this). `/api/ski` returns slopes and
+  lifts for the live map, which the background tiles lack. The page sends the last
   theme clicked along with the ticked layers, so theme looks (hiking's paths) apply.
 - `mapposter/area.py`: Nominatim lookup (`ox.geocode_to_gdf`), default title/subtitle,
-  the `Frame` (projected UTM rectangle) and how it is chosen (`make_frame`).
+  the `Frame` (a rectangle in a projection centred on the poster) and how it is chosen (`make_frame`).
 - `mapposter/layers.py`: palette, the `Layer` registry (`LAYERS`), custom drawing for
   waterways/roads/pistes/lifts, `THEMES`, `select_layers`.
 - `mapposter/render.py`: page layout, one combined Overpass fetch split per layer,
@@ -72,7 +79,7 @@ Usage, options and setup: see README.md.
   fallback when there is no boundary.
 - Every theme with water also has `sea` (except ski): OSM has the open sea only as
   coastline, so without it harbours and coasts stay blank.
-- Limits live in area.py (`check_frame`, `utm_crs`): 150 km, 80° S to 84° N, no crossing
+- Limits live in area.py (`check_frame`, `local_crs`): 150 km, 80° S to 84° N, no crossing
   of the 180° line. They raise `UnsupportedPlace` -> `PosterError`.
 - `requirements.lock` pins what the tests ran with; `.github/workflows/tests.yml` uses it.
 - Every poster prints `CREDIT` (render.py): the ODbL requires the OpenStreetMap credit and

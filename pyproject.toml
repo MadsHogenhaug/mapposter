@@ -21,7 +21,7 @@ poster-web = "mapposter.web:main"
 packages = ["mapposter"]
 
 [tool.setuptools.package-data]
-mapposter = ["web.html", "denmark.geojson"]
+mapposter = ["web.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

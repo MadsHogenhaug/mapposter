@@ -17,6 +17,7 @@ from mapposter.layers import PALETTES
 
 RIBE = (55.3283, 8.7630)
 PAL = PALETTES["cream"]
+DENMARK = box(8, 54.5, 12.62, 58)      # near enough: stops in the water off Helsingborg
 TAGS = ("natural", "landuse", "waterway", "highway", "building", "piste:type", "piste:difficulty")
 
 
@@ -25,8 +26,8 @@ def publish(tmp_path, monkeypatch):
     """publish([(element, id, shape, tags)]) writes a version and switches mapposter to it."""
     monkeypatch.setattr(overpass.requests, "post", lambda *a, **k: pytest.fail("asked a server"))
 
-    def run(rows, version="261225"):
-        folder = tmp_path / "published"
+    def run(rows, version="261225", country="denmark", border=DENMARK):
+        folder = tmp_path / "data" / country / "published"
         (folder / version).mkdir(parents=True, exist_ok=True)
         con = duckdb.connect()
         con.execute("CREATE TABLE t (element TEXT, id BIGINT, "
@@ -38,7 +39,8 @@ def publish(tmp_path, monkeypatch):
         con.execute(f"COPY t TO '{folder / version / 'features.parquet'}' (FORMAT parquet)")
         (folder / "latest.json").write_text(
             json.dumps({"version": version, "path": f"{version}/features.parquet"}))
-        monkeypatch.setenv("MAPPOSTER_DATA", str(folder))
+        (folder / version / "border.geojson").write_text(shapely.to_geojson(border))
+        monkeypatch.setenv("MAPPOSTER_DATA", str(tmp_path / "data"))
         return folder
 
     return run
@@ -92,7 +94,7 @@ def test_whole_poster_without_a_server(publish, tmp_path):
     for (x, y), colour in [((0.2, 0.2), "building"), ((0.2, 0.7), "background"), ((0.8, 0.5), "water")]:
         got = image[int((1 - rect[1] - y * rect[3]) * height), int((rect[0] + x * rect[2]) * width), :3]
         assert tuple(got) == pytest.approx(to_rgb(PAL[colour]), abs=0.02), colour
-    assert any("local data, version 261225" in line for line in log)
+    assert any("local data for Denmark, version 261225" in line for line in log)
 
 
 def poster_at(lat, lon, **options):
@@ -115,6 +117,8 @@ def test_a_map_partly_outside_denmark_says_so(publish, tmp_path):
 
 @pytest.mark.parametrize("break_it, message", [
     (lambda f: (f / "latest.json").unlink(), "Run osm-pipeline first"),
+    (lambda f: (f / "latest.json").write_text("{"), "Run osm-pipeline again"),
+    (lambda f: (f / "261225" / "border.geojson").unlink(), "no usable border"),
     (lambda f: (f / "261225" / "features.parquet").unlink(), "doesn't exist"),
     (lambda f: (f / "261225" / "features.parquet").write_bytes(b"half a file"), "Could not read"),
 ])
@@ -127,3 +131,24 @@ def test_unusable_data_gives_a_clear_message(publish, break_it, message):
 def test_a_tag_the_data_lacks_gives_a_clear_message(publish):
     with pytest.raises(local_data.LocalDataError, match="no amenity tags"):
         local_data.fetch(publish([]), HERE, {"amenity": "parking"})
+
+
+def test_a_map_across_a_border_uses_both_countries(publish, tmp_path):
+    west, east = box(8.6, 55.3, 8.75, 55.4), box(8.75, 55.3, 8.9, 55.4)
+    road = LineString([(8.71, 55.35), (8.79, 55.35)])
+    house = Point(8.72, 55.33).buffer(0.001), Point(8.78, 55.33).buffer(0.001)
+    publish([("way", 1, road, {"highway": "primary"}), ("way", 2, house[0], {"building": "yes"})],
+            country="westland", border=west)
+    publish([("way", 1, road, {"highway": "primary"}), ("way", 3, house[1], {"building": "yes"})],
+            country="eastland", border=east)
+    log = []
+    found = local_data.fetch(tmp_path / "data", HERE, {"building": True, "highway": True}, log=log.append)
+    assert sorted(found.index) == [("way", 1), ("way", 2), ("way", 3)]       # the road once
+    assert len(log) == 2 and not any("outside" in line for line in log)
+
+
+def test_a_far_away_country_is_not_read(publish, tmp_path):
+    publish([("way", 1, Point(8.75, 55.35).buffer(0.001), {"building": "yes"})])
+    far = publish([], country="austria", border=box(9.5, 46.4, 17.2, 49))
+    (far / "261225" / "features.parquet").write_bytes(b"not needed here")
+    assert len(local_data.fetch(tmp_path / "data", HERE, {"building": True}, log=lambda s: None)) == 1

@@ -109,9 +109,9 @@ def _empty(crs="EPSG:4326"):
 
 
 def fetch_features(polygon, tags, draw_tags=(), log=print):
-    published = local_data.folder()
-    if published:
-        return local_data.fetch(published, polygon, tags, draw_tags, log)
+    data = local_data.folder()
+    if data:
+        return local_data.fetch(data, polygon, tags, draw_tags, log)
     overpass.keep_tags = {*tags, *draw_tags}
     try:
         return ox.features_from_polygon(polygon, tags=tags)

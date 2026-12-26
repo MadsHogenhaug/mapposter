@@ -42,11 +42,12 @@ Usage, options and setup: see README.md.
   remarks, timeouts), pauses only after all fail, gives up after 3 rounds
   (`ServersBusy` -> `PosterError`). Relies on an osmnx private function: re-check it
   when upgrading osmnx.
-- `mapposter/local_data.py`: used instead of Overpass when `MAPPOSTER_DATA` names the
-  folder `osm-pipeline` publishes to. Reads the file `latest.json` points to with DuckDB
-  (optional extra `local`) and returns the same kind of table as osmnx. Problems raise
-  `LocalDataError` -> `PosterError`. `denmark.geojson` is the country's border with its
-  waters, simplified from OSM relation 50046: maps mostly outside it are refused.
+- `mapposter/local_data.py`: used instead of Overpass when `MAPPOSTER_DATA` names
+  `osm-pipeline`'s data folder. Reads the version each country's `latest.json` points to
+  with DuckDB (optional extra `local`) and returns the same kind of table as osmnx.
+  Problems raise `LocalDataError` -> `PosterError`. Each version has a `border.geojson`:
+  maps mostly outside all borders are refused, and a map across a border between two
+  countries is joined from both.
 - `mapposter/sea.py`: sea polygons from coastline lines (land left, water right;
   pieces of the frame are classified by votes from both sides of every segment). Islands
   can arrive as Polygons (osmnx does that when they have a second tag like place=island).
@@ -56,7 +57,7 @@ Usage, options and setup: see README.md.
 
 ## Decisions
 
-- Overpass stays the default; local data is opt-in and covers only Denmark. A layer that
+- Overpass stays the default; local data is opt-in and covers only a few countries. A layer that
   needs a new tag name also needs it in `TAG_KEYS` in osm-pipeline.
 - osmnx 2.x + matplotlib directly; prettymaps was rejected (old numpy pin, heavy deps).
 - Everything is fetched with `features_from_polygon` in **one** request (tags merged

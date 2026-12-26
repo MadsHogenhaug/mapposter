@@ -1,25 +1,30 @@
 """Map data from your own files instead of the public Overpass servers.
 
-Set MAPPOSTER_DATA to the folder osm-pipeline publishes to (the one holding
-latest.json). Its table has a row per shape: element, id, a text column per tag
-name, the shape's bounding box (xmin, ymin, xmax, ymax) and the shape itself.
-The rows are sorted by place, so reading one town touches a small part of the file.
+Set MAPPOSTER_DATA to osm-pipeline's data folder. Every country in it is used:
+
+    data/<country>/published/latest.json                   which version is in use
+    data/<country>/published/<version>/features.parquet    the shapes
+    data/<country>/published/<version>/border.geojson      where the data stops
+
+It can also name one country's published folder. The table has a row per shape:
+element, id, a text column per tag name, the shape's bounding box (xmin, ymin, xmax,
+ymax) and the shape itself, sorted by place, so reading one town touches a small part
+of the file.
 
 Needs DuckDB: pip install -e '.[local]'
 """
 
 import json
 import os
-from functools import cache
+from dataclasses import dataclass
 from pathlib import Path
 
 import geopandas as gpd
+import pandas as pd
 import shapely
 
-# Denmark with its territorial waters, simplified. The data stops there, so a map
-# across the border would show Sweden or Germany as empty land, or as sea.
-BORDER = Path(__file__).with_name("denmark.geojson")
-MAX_OUTSIDE = 0.5      # refuse a map with more than this share outside the border
+# Across the border the data stops, so a map there shows empty land, or sea.
+MAX_OUTSIDE = 0.5      # refuse a map with more than this share outside the borders
 NOTE_OUTSIDE = 0.01    # mention it from here
 
 
@@ -27,32 +32,47 @@ class LocalDataError(ValueError):
     """The local data can't be used for this map."""
 
 
+@dataclass
+class Country:
+    name: str
+    version: str
+    path: Path          # features.parquet
+    border: object      # shapely shape, longitude/latitude
+
+
 def folder():
-    """The folder with published data, or None to use the Overpass servers."""
+    """The folder with your data, or None to use the Overpass servers."""
     path = os.environ.get("MAPPOSTER_DATA", "").strip()
     return Path(path).expanduser() if path else None
 
 
-def current_file(published):
-    """The version latest.json points to. Returns (path, version)."""
+def _country(published):
+    """The version one latest.json points to."""
     try:
         latest = json.loads((published / "latest.json").read_text())
         path, version = published / latest["path"], latest["version"]
     except (OSError, ValueError, KeyError) as e:
-        raise LocalDataError(f"MAPPOSTER_DATA is {published}, but there is no usable "
-                             "latest.json there. Run osm-pipeline first.") from e
+        raise LocalDataError(f"{published / 'latest.json'} can't be used. "
+                             "Run osm-pipeline again.") from e
     if not path.exists():
         raise LocalDataError(f"latest.json points to {path}, which doesn't exist.")
-    return path, version
+    try:
+        border = shapely.from_geojson((path.parent / "border.geojson").read_text())
+    except (OSError, shapely.errors.ShapelyError) as e:
+        raise LocalDataError(f"{path.parent} has no usable border.geojson. "
+                             "Run osm-pipeline again.") from e
+    return Country(published.resolve().parent.name.capitalize(), version, path, border)
 
 
-@cache
-def border():
-    return shapely.from_geojson(BORDER.read_text())
-
-
-def share_outside(polygon):
-    return 1 - polygon.intersection(border()).area / polygon.area
+def countries(data):
+    """Every country with published data in the folder."""
+    if (data / "latest.json").exists():
+        return [_country(data)]
+    found = sorted(data.glob("*/published/latest.json"))
+    if not found:
+        raise LocalDataError(f"MAPPOSTER_DATA is {data}, but there is no published data "
+                             "there. Run osm-pipeline first.")
+    return [_country(latest.parent) for latest in found]
 
 
 def _name(column):
@@ -76,7 +96,23 @@ def _where(tags, columns):
     return " OR ".join(parts), values
 
 
-def fetch(published, polygon, tags, draw_tags=(), log=print):
+def _read(con, path, polygon, tags, draw_tags):
+    """The rows of one country's file that match the tags inside the polygon."""
+    columns = [row[0] for row in
+               con.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(path)]).fetchall()]
+    condition, values = _where(tags, columns)
+    keep = [key for key in dict.fromkeys([*tags, *draw_tags]) if key in columns]
+    west, south, east, north = polygon.bounds
+    table = con.execute(
+        f"SELECT element, id, {', '.join(map(_name, keep))}, geometry FROM read_parquet(?) "
+        f"WHERE xmax >= ? AND xmin <= ? AND ymax >= ? AND ymin <= ? AND ({condition})",
+        [str(path), west, east, south, north, *values]).df()
+    shapes = shapely.from_wkb([bytes(shape) for shape in table.pop("geometry")])
+    found = gpd.GeoDataFrame(table, geometry=shapes, crs="EPSG:4326")
+    return found[found.intersects(polygon)].set_index(["element", "id"])
+
+
+def fetch(data, polygon, tags, draw_tags=(), log=print):
     """The same kind of table osmnx.features_from_polygon returns: indexed by
     (element, id), a column per tag name, in longitude/latitude."""
     try:
@@ -84,37 +120,32 @@ def fetch(published, polygon, tags, draw_tags=(), log=print):
     except ImportError as e:
         raise LocalDataError("MAPPOSTER_DATA is set, but DuckDB isn't installed. "
                              "Run: pip install -e '.[local]'") from e
-    path, version = current_file(published)
-
-    outside = share_outside(polygon)
+    available = countries(data)
+    covered = shapely.union_all([c.border.intersection(polygon) for c in available])
+    outside = 1 - covered.area / polygon.area
+    names = " and ".join(c.name for c in available)
     if outside > MAX_OUTSIDE:
-        raise LocalDataError("The local map data covers Denmark only, and "
+        raise LocalDataError(f"The local map data covers {names} only, and "
                              f"{outside:.0%} of this map lies outside it.")
     if outside > NOTE_OUTSIDE:
-        log(f"  note: {outside:.0%} of this map lies outside Denmark and will be blank, "
+        log(f"  note: {outside:.0%} of this map lies outside {names} and will be blank, "
             "or look like sea")
 
+    tables = []
     con = duckdb.connect()
     try:
         # Shapes as plain bytes for shapely, so DuckDB's map add-on isn't needed.
         con.execute("SET enable_geoparquet_conversion = false")
-        source = "read_parquet(?)"
-        columns = [row[0] for row in
-                   con.execute(f"DESCRIBE SELECT * FROM {source}", [str(path)]).fetchall()]
-        condition, values = _where(tags, columns)
-        keep = [key for key in dict.fromkeys([*tags, *draw_tags]) if key in columns]
-        west, south, east, north = polygon.bounds
-        table = con.execute(
-            f"SELECT element, id, {', '.join(map(_name, keep))}, geometry FROM {source} "
-            f"WHERE xmax >= ? AND xmin <= ? AND ymax >= ? AND ymin <= ? AND ({condition})",
-            [str(path), west, east, south, north, *values]).df()
-    except duckdb.Error as e:
-        raise LocalDataError(f"Could not read {path}: {e}") from e
+        for country in available:
+            if country.border.intersects(polygon):
+                try:
+                    tables.append(_read(con, country.path, polygon, tags, draw_tags))
+                except duckdb.Error as e:
+                    raise LocalDataError(f"Could not read {country.path}: {e}") from e
+                log(f"  using local data for {country.name}, version {country.version}")
     finally:
         con.close()
-
-    shapes = shapely.from_wkb([bytes(shape) for shape in table.pop("geometry")])
-    found = gpd.GeoDataFrame(table, geometry=shapes, crs="EPSG:4326")
-    found = found[found.intersects(polygon)].set_index(["element", "id"])
-    log(f"  using local data, version {version}")
-    return found
+    if len(tables) == 1:
+        return tables[0]
+    found = pd.concat(tables)
+    return found[~found.index.duplicated()]     # a road across the border is in both files

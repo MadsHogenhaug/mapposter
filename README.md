@@ -114,6 +114,8 @@ print-ready PDF or PNG. Files are also kept in `out/web/` in the project folder.
   your own map data (see `MAPPOSTER_DATA`). Without it, drag the map to a place.
 - The live map's background comes from [OpenFreeMap](https://openfreemap.org), so your
   browser asks their server for the area you look at.
+- **Frame** shows the poster in a wood, metal or painted frame, or on a hanger, to scale. It is
+  only for looking at: the downloads are the poster without a frame.
 - The address holds the whole design, so a bookmark or **Copy link** brings it back. The
   page also remembers your last design.
 - It listens on 127.0.0.1 only, so other machines can't reach it. `--port` changes
@@ -153,6 +155,10 @@ Layers: `sea`, `meadow`, `farmland`, `parks`, `forest`, `wetland`, `beach`,
 (dashed outline of the area). `poster --list-layers` describes each.
 
 `--legend` adds a key for pistes and lifts.
+
+Contour lines need [your own map data](#your-own-map-data) with heights (`osm-pipeline heights`).
+They are drawn by themselves where the map rises more than 200 m. `--contours on` or `off`
+decides it yourself, and `--contour-step 50` puts a line every 50 m.
 
 ### Framing
 

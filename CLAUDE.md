@@ -28,6 +28,12 @@ Usage, options and setup: see README.md.
   per language with the same keys (a test checks this); a new file is a new language. Colours, line widths and
   page proportions come from `/api/options`, so change them in Python only. `PARTS` in
   `map.js` says which background features each layer is; a new layer needs an entry.
+- `mapposter/web/designs/<name>/`: a look for the page, at `/<name>`: its own `index.html` and
+  `style.css`, sharing `app.js`, which finds everything by id. `MAIN_DESIGN` in web.py is the one at
+  `/`. Only `notebook` is here; other looks that were tried are not in this repository.
+- `mapposter/web/frame.js`: the frame around the poster, to scale (cm). For looking at only: never sent
+  to the server or printed. Types and colours are `FRAMES` in web.py. A design offers it by having
+  `#frames`, `#finishes` and `#finishName`; `notebook` does.
 - `mapposter/places.py`: search-as-you-type in the `places.parquet` files of the local
   data. (The public Nominatim server forbids that.)
 - `mapposter/web.py`: `poster-web`, a standard-library HTTP server on 127.0.0.1:8765. `POST /api/render` validates (`poster_args`) and queues a job; one
@@ -59,6 +65,10 @@ Usage, options and setup: see README.md.
   Problems raise `LocalDataError` -> `PosterError`. Each version has a `border.geojson`:
   maps mostly outside all borders are refused, and a map across a border between two
   countries is joined from both.
+- `mapposter/contours.py`: contour lines from `data/<country>/heights/heights.parquet`
+  (`osm-pipeline heights`). `make()` serves the poster and the live map (`/api/contours`), so
+  both show the same lines; smoothing, the automatic step and the 200 m rule are there. Not
+  a `Layer`: those come from OpenStreetMap tags.
 - `mapposter/sea.py`: sea polygons from coastline lines (land left, water right;
   pieces of the frame are classified by votes from both sides of every segment). Islands
   can arrive as Polygons (osmnx does that when they have a second tag like place=island).
@@ -70,6 +80,9 @@ Usage, options and setup: see README.md.
 
 - Overpass stays the default; local data is opt-in and covers only a few countries. A layer that
   needs a new tag name also needs it in `TAG_KEYS` in osm-pipeline.
+- Contour lines are drawn by themselves only where the map rises more than 200 m
+  (`AUTO_RELIEF`): in flat Denmark they looked wrong. They can be turned on anywhere. Such posters
+  also print `contours.CREDIT`, as the height licences ask; no option to turn that off.
 - osmnx 2.x + matplotlib directly; prettymaps was rejected (old numpy pin, heavy deps).
 - Everything is fetched with `features_from_polygon` in **one** request (tags merged
   with `merge_tags`, split back with `match_tags`). Per-layer requests each waited
@@ -108,4 +121,4 @@ Usage, options and setup: see README.md.
 
 ## Not done yet (ideas)
 
-Text labels on the map, contours/hillshade (needs elevation data), hosting the page.
+Text labels on the map, hillshade, hosting the page.

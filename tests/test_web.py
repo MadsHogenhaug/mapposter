@@ -106,7 +106,7 @@ def ask():
 
 @pytest.mark.parametrize("address, kind", [
     ("/", "text/html"), ("/app.js", "text/javascript"), ("/map.js", "text/javascript"),
-    ("/style.css", "text/css"), ("/vendor/maplibre-gl.mjs", "text/javascript"),
+    ("/designs/notebook/style.css", "text/css"), ("/vendor/maplibre-gl.mjs", "text/javascript"),
     ("/i18n/en.json", "application/json"), ("/fonts/DejaVuSans.ttf", "font/ttf"),
 ])
 def test_page_files(ask, address, kind):
@@ -141,14 +141,15 @@ def test_download_name(ask, monkeypatch, tmp_path):
 
 
 def test_every_text_exists_in_every_language():
-    page = (web.WEB_DIR / "index.html").read_text()
+    page = "".join(p.read_text() for p in web.DESIGNS.values())
     code = (web.WEB_DIR / "app.js").read_text()
     used = set(re.findall(r'data-t(?:-\w+)?="(\w+)"', page)) | set(re.findall(r'\bt\("([\w.]+)"', code))
     for kind, names in {
         "theme": options()["themes"], "palette": options()["palettes"], "font": options()["fonts"],
         "layer": [n for _, names in GROUPS for n in names], "group": [g for g, _ in GROUPS],
-        "level": web.LEGEND_WORDS, "country": ["denmark", "austria"],
-        "error": ["other", "letters", "marker", "place", "busy", "data", "outside", "nothing"],
+        "level": web.LEGEND_WORDS, "frame": ["none", *web.FRAMES],
+        "finish": [f for kind in web.FRAMES.values() for f in kind["finishes"]], "country": ["denmark", "austria"],
+        "error": ["other", "letters", "marker", "place", "busy", "data", "outside", "nothing", "heights"],
     }.items():
         used |= {f"{kind}.{name}" for name in names}
     english = web.LANGUAGES["en"]
@@ -181,3 +182,39 @@ def test_live_map_knows_every_layer():
     code = (web.WEB_DIR / "map.js").read_text()
     for name in (n for _, names in GROUPS for n in names):
         assert re.search(rf'^  {name}: \[|name === "{name}"', code, re.M), name
+
+
+@pytest.mark.parametrize("name", web.DESIGNS)
+def test_every_design_has_all_the_parts(ask, name):
+    """app.js finds its controls by id, so every design needs the same ones."""
+    status, headers, body = ask(f"/{name}")
+    assert status == 200 and headers["Content-Type"].startswith("text/html")
+    page, code = body.decode(), (web.WEB_DIR / "app.js").read_text()
+    needed = set(re.findall(r'\$\("(\w+)"\)', code)) | {"map", "lineTitle", "lineSubtitle",
+                                                           "lineCoords", "lineCredit"}
+    needed -= {"line"}
+    assert needed <= set(re.findall(r'\bid="(\w+)"', page))
+    style = (web.DESIGNS[name].parent / "style.css").read_text()
+    for file in re.findall(r'url\("([^"]+)"\)', style):
+        address = file if file.startswith("/") else f"/designs/{name}/{file}"
+        assert file.startswith("data:") or ask(address)[0] == 200, file
+
+
+def test_main_design_opens_at_the_plain_address(ask):
+    assert ask("/")[2] == ask(f"/{web.MAIN_DESIGN}")[2] != b""
+
+
+def test_main_design_offers_frames(ask):
+    page = ask("/")[2].decode()
+    assert all(f'id="{part}"' in page for part in ("frames", "finishes", "finishName"))
+    assert json.loads(ask("/api/options")[2])["frames"] == web.FRAMES
+    assert ask("/frame.js")[0] == 200
+
+
+def test_contour_choices_reach_the_poster():
+    args = web.poster_args(GOOD)
+    assert (args["contours"], args["contour_step"]) == ("auto", None)
+    args = web.poster_args({**GOOD, "contours": "on", "every": "25"})
+    assert (args["contours"], args["contour_step"]) == ("on", 25)
+    with pytest.raises(PosterError):
+        web.poster_args({**GOOD, "every": "0"})

@@ -4,6 +4,7 @@ import argparse
 import sys
 
 from . import area as area_mod
+from .contours import AUTO_RELIEF, SHOW
 from .core import PosterError, make_poster
 from .layers import LAYERS, PALETTES, THEMES, parse_names
 from .render import FALLBACK_FONT, FONTS, SIZES_CM
@@ -34,6 +35,11 @@ def parse_args(argv=None):
     what.add_argument("--list-layers", action="store_true", help="List layers and exit")
     what.add_argument("--list-themes", action="store_true", help="List themes and exit")
     what.add_argument("--legend", action="store_true", help="Add a key for pistes and lifts")
+    what.add_argument("--contours", choices=SHOW, default="auto",
+                      help=f"Contour lines: auto draws them where the map rises more than "
+                           f"{AUTO_RELIEF} m (needs local data with heights)")
+    what.add_argument("--contour-step", type=float, metavar="M",
+                      help="Metres between contour lines (default: picked to suit the area)")
     what.add_argument("--marker", type=float, nargs=2, metavar=("LAT", "LON"),
                       help="Put a dot on the map, e.g. at a hotel")
 
@@ -87,12 +93,15 @@ def main(argv=None):
         parser.error("give a place, or --center LAT LON")
     if not args.place and args.title is None:
         parser.error("--title is needed when there is no place")
+    if args.contour_step is not None and not 1 <= args.contour_step <= 1000:
+        parser.error("--contour-step must be between 1 and 1000")
     try:
         make_poster(
             place=args.place, center=args.center, radius=args.radius, theme=args.theme,
             show=parse_names(args.show), hide=parse_names(args.hide), result=args.result,
             pad=args.pad, orientation=args.orientation, size=args.size, title=args.title,
             subtitle=args.subtitle, no_coords=args.no_coords, legend=args.legend,
+            contours=args.contours, contour_step=args.contour_step,
             marker=args.marker, font=args.font, palette=args.palette, out=args.out, preview=args.preview)
     except PosterError as e:
         parser.error(str(e))

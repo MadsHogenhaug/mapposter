@@ -1,4 +1,5 @@
 // The page: keeps the design in `state`, draws the sheet, talks to the server.
+import { drawFrame, frameSpace } from "/frame.js";
 const $ = id => document.getElementById(id);
 const getJson = async url => {
   const res = await fetch(url), data = await res.json();
@@ -26,6 +27,8 @@ const state = {
   palette: "cream", font: options.fallbackFont,
   title: "KØBENHAVN", subtitle: "", size: "30x40", orientation: "portrait",
   coords: true, legend: false, marker: null,
+  contours: "auto", every: "",      // metres between contour lines; empty picks for you
+  frame: "none", finish: "",        // only shown on the page, never printed
 };
 let place = { name: "København", region: "", country: coverage.countries.includes("denmark") ? "denmark" : "" };
 const autoSubtitle = () => [...new Set([place.region, place.country && t(`country.${place.country}`)]
@@ -52,6 +55,12 @@ function restore() {
   pick("theme", Object.keys(options.themes)); pick("size", Object.keys(options.sizes));
   pick("orientation", ["portrait", "landscape"]);
   pick("palette", Object.keys(options.palettes)); pick("font", Object.keys(options.fonts));
+  pick("contours", ["auto", "on", "off"]); pick("every", options.contours.steps.map(String));
+  pick("frame", Object.keys(options.frames));
+  if (state.frame !== "none") {
+    const finishes = Object.keys(options.frames[state.frame].finishes);
+    state.finish = finishes[0]; pick("finish", finishes);
+  }
   const known = options.groups.flatMap(g => g.layers);
   state.layers = options.themes[state.theme].layers;
   if (saved.has("layers")) state.layers = saved.get("layers").split(",").filter(n => known.includes(n));
@@ -66,7 +75,8 @@ function restore() {
 function translate() {
   document.documentElement.lang = language;
   document.title = t("app");
-  document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
+  document.querySelectorAll("[data-t]").forEach(el =>
+    el.textContent = t(el.dataset.t, { countries: countries() }));
   document.querySelectorAll("[data-t-placeholder]").forEach(el => el.placeholder = t(el.dataset.tPlaceholder));
   document.querySelectorAll("[data-t-label]").forEach(el => el.ariaLabel = t(el.dataset.tLabel));
   $("searchNote").textContent = options.local ? "" : t("searchOff");
@@ -114,6 +124,35 @@ $("fonts").append(...Object.keys(options.fonts).map(name => {
   return el;
 }));
 $("size").append(...Object.keys(options.sizes).map(name => new Option(name.replace("x", " × "), name)));
+// Not every design offers frames; one that doesn't never shows any.
+const frameParts = ["frames", "finishes", "finishName"].map(id => document.getElementById(id));
+const [frameKinds, finishes, finishName] = frameParts, framed = frameParts.every(Boolean);
+const frameKind = () => framed ? state.frame : "none";
+const frame = document.createElement("canvas");
+if (framed) {
+  frame.id = "frame"; frame.ariaHidden = "true";
+  $("room").append(frame);
+  frameKinds.append(...["none", ...Object.keys(options.frames)].map(kind => button(kind, `frame.${kind}`, () => {
+    const colours = Object.keys(options.frames[kind]?.finishes ?? {});
+    change({ frame: kind, finish: colours.includes(state.finish) ? state.finish : colours[0] ?? "" });
+  })));
+}
+function drawFinishes() {                         // the colours belong to the chosen type
+  if (!framed) return;
+  if (finishes.dataset.kind !== state.frame) {
+    finishes.dataset.kind = state.frame;
+    finishes.replaceChildren(...Object.entries(options.frames[state.frame]?.finishes ?? {}).map(([name, color]) => {
+      const el = button(name, `finish.${name}`, () => change({ finish: name }));
+      el.style.setProperty("--finish", color);
+      return el;
+    }));
+  }
+  for (const el of finishes.children) {
+    el.title = el.firstChild.textContent = t(`finish.${el.dataset.value}`);
+    el.ariaPressed = String(el.dataset.value === state.finish);
+  }
+  finishName.textContent = state.finish && t(`finish.${state.finish}`);
+}
 for (const group of options.groups) {
   const name = named("div", `group.${group.name}`), checks = document.createElement("div");
   name.className = "sub";
@@ -129,6 +168,12 @@ for (const group of options.groups) {
   $("layers").append(name, checks);
 }
 $("size").addEventListener("change", () => change({ size: $("size").value }));
+$("every").append(new Option("", ""), ...options.contours.steps.map(m => new Option("", m)));
+$("every").addEventListener("change", () => change({ every: $("every").value }));
+$("contours").addEventListener("change", () => {        // the usual choice here stays automatic
+  const wanted = $("contours").checked;
+  change({ contours: wanted === ground.auto ? "auto" : wanted ? "on" : "off" });
+});
 for (const id of ["title", "subtitle"]) $(id).addEventListener("input", () => change({ [id]: $(id).value }));
 for (const id of ["coords", "legend"]) $(id).addEventListener("change", () => change({ [id]: $(id).checked }));
 $("marker").addEventListener("change", () => change({ marker: $("marker").checked ? [state.lat, state.lon] : null }));
@@ -138,6 +183,8 @@ $("controls").addEventListener("submit", e => e.preventDefault());
 const isLarge = () => 2 * state.radius > options.large;
 const shownLayers = () => state.layers.filter(n => !(isLarge() && options.layers[n].dense));
 let colors = options.palettes[state.palette];
+const NO_GROUND = { available: false, auto: false, shown: false, lines: { type: "FeatureCollection", features: [] } };
+let ground = NO_GROUND, groundFor = "";         // what the server says about contour lines here
 let share = 0, skiLevels = [], skiFor = "", mapFailed = false;
 
 /** Letter-spacing the way the poster does it: see spaced() in render.py. */
@@ -168,10 +215,12 @@ function draw() {
   colors = options.palettes[state.palette];
   let [w, h] = options.sizes[state.size];
   if (state.orientation === "landscape") [w, h] = [h, w];
+  const space = frameSpace(frameKind(), options.frames, w);
+  const wallW = w + 2 * space.side, wallH = h + space.top + space.bottom;
   $("room").style.height = phone.matches
-    ? `${Math.min(innerHeight * 0.62, $("room").clientWidth * h / w)}px` : "";
+    ? `${Math.min(innerHeight * 0.62, $("room").clientWidth * wallH / wallW)}px` : "";
   const room = $("room").getBoundingClientRect();
-  const perCm = Math.min(room.width / w, room.height / h);
+  const perCm = Math.min(room.width / wallW, room.height / wallH);
   const W = w * perCm, H = h * perCm, short = Math.min(w, h);
   const { margin, band, lines, divider, credit } = options.sheet;
   const edge = margin * short * perCm, foot = band * Math.max(w, h) * perCm;
@@ -179,7 +228,14 @@ function draw() {
   const s = short / 30;                         // widths are given for 30 cm posters
 
   const sheet = $("sheet");
-  for (const el of [sheet, $("result")]) Object.assign(el.style, { width: `${W}px`, height: `${H}px` });
+  for (const el of [sheet, $("result")]) Object.assign(el.style, { width: `${W}px`, height: `${H}px`,
+    translate: `0 ${(space.top - space.bottom) / 2 * perCm}px` });      // a hanger needs more wall above
+  frame.hidden = frameKind() === "none";
+  const looks = [state.frame, state.finish, W, H, devicePixelRatio].join();
+  if (!frame.hidden && frame.dataset.looks !== looks) {                 // not at every move of the map
+    frame.dataset.looks = looks;
+    drawFrame(frame, state.frame, options.frames[state.frame].finishes[state.finish], options.frames, W, H, w, perCm);
+  }
   sheet.style.background = colors.background;
   Object.assign($("window").style, { left: `${edge}px`, top: `${edge}px`,
     width: `${W - 2 * edge}px`, height: `${H - edge - foot}px`, color: colors.text });
@@ -187,7 +243,8 @@ function draw() {
   const family = `"${state.font}", "${options.fallbackFont}"`;
   $("key").style.fontFamily = `"${options.fallbackFont}"`;
   const texts = { title: state.title, subtitle: state.subtitle,
-                  coords: state.coords ? coordsText() : "", credit };
+                  coords: state.coords ? coordsText() : "",
+                  credit: credit + (ground.shown ? options.contours.credit : "") };
   for (const [name, [at, size]] of Object.entries(lines)) {
     const el = $("line" + name[0].toUpperCase() + name.slice(1));
     const letters = name === "title" || name === "subtitle";
@@ -231,11 +288,27 @@ function drawKey(short, s, pt) {
 
 function drawControls() {
   for (const [id, value] of [["themes", state.theme], ["orientations", state.orientation],
-                             ["palettes", state.palette], ["fonts", state.font]])
+                             ["palettes", state.palette], ["fonts", state.font],
+                             ...(framed ? [["frames", state.frame]] : [])])
     for (const el of $(id).children) el.ariaPressed = String(el.dataset.value === value);
+  drawFinishes();
   for (const box of $("layers").querySelectorAll("input")) box.checked = state.layers.includes(box.value);
   for (const id of ["title", "subtitle", "size"]) if ($(id).value !== state[id]) $(id).value = state[id];
   $("coords").checked = state.coords; $("legend").checked = state.legend;
+  $("heights").hidden = !options.contours.available;
+  $("contours").checked = state.contours === "auto" ? ground.auto : state.contours === "on";
+  $("contours").disabled = !ground.available && state.contours !== "on";
+  $("every").value = state.every;
+  $("every").disabled = !$("contours").checked;
+  for (const choice of $("every").options) {
+    choice.text = choice.value ? t("metres", { m: choice.value })
+      : t("everyAuto", { m: state.every ? "…" : ground.step ?? "…" }).replace(/ \(….*\)/, "");
+    choice.disabled = !!choice.value && choice.value < (ground.closest || 0);
+  }
+  $("heightNote").textContent = !groundFor ? "" : !ground.available ? t("noteNoHeights")
+    : ground.shown && state.every && state.every < ground.closest
+      ? t("noteClosest", { m: state.every, step: ground.step })
+      : t("noteRelief", { limit: options.contours.limit, m: ground.relief });
   $("marker").checked = !!state.marker; $("markerHint").hidden = !state.marker;
 }
 
@@ -253,7 +326,9 @@ function drawNotes() {
   if (rough && shown.includes("buildings")) notes.push(t("noteLater"));
   else if (rough && shown.includes("roads")) notes.push(t("noteRoads"));
   if (share > 0.01 && share <= options.maxOutside) notes.push(t("noteOutside"));
-  $("mapNote").textContent = $("result").hidden ? notes.join(" · ").replaceAll(". ·", " ·") : notes[0];
+  const shownNotes = $("result").hidden ? notes : notes.slice(0, 1);
+  if (frameKind() !== "none") shownNotes.push(t("noteFrame"));
+  $("mapNote").textContent = shownNotes.join(" · ").replaceAll(". ·", " ·");
   if (busy || !$("done").hidden) return;
   $("create").ariaDisabled = String(!!problem());
   say(problem() || (mapFailed ? t("errMap") : ""), !!problem());
@@ -267,8 +342,9 @@ function say(text, isError = false) {
 function change(changes) {
   Object.assign(state, changes);
   if ("marker" in changes) map?.setMarker(state.marker);
-  if (!$("result").hidden || !$("done").hidden) edit();
-  draw(); drawControls(); drawNotes(); loadSki(); save();
+  const onlyFrame = "finish" in changes && Object.keys(changes).every(key => key === "frame" || key === "finish");
+  if (!onlyFrame && (!$("result").hidden || !$("done").hidden)) edit();       // a new frame fits the finished poster too
+  draw(); drawControls(); drawNotes(); loadSki(); loadGround(); save();
 }
 
 // --- slopes and lifts come from our own data -------------------------------------------
@@ -287,6 +363,26 @@ function loadSki() {
       skiLevels = [...new Set(data.features.map(f => f.properties.level))];
       draw();
     } catch { skiFor = ""; }
+  }, 250);
+}
+
+// --- so do contour lines, and whether this land needs them --------------------------------
+let groundTimer = null;
+function loadGround() {
+  clearTimeout(groundTimer);
+  if (!map || !options.contours.available) return;
+  const ask = new URLSearchParams({ bbox: map.bounds().map(v => v.toFixed(4)).join(","),
+                                    contours: state.contours, every: state.every }).toString();
+  if (ask === groundFor) return;
+  groundTimer = setTimeout(async () => {
+    groundFor = ask;
+    let answer = NO_GROUND;
+    try { answer = await getJson(`/api/contours?${ask}`); }
+    catch { if (groundFor === ask) groundFor = ""; return; }
+    if (groundFor !== ask) return;                 // the map has moved on
+    ground = { ...NO_GROUND, ...answer };
+    map.setContours(ground.lines);
+    draw(); drawControls();
   }, 250);
 }
 
@@ -323,8 +419,8 @@ function choose(n) {
   $("searchNote").textContent = "";
   showFound([]);
   asked++;
-  // the marker belongs to the old place
-  const changes = { lat: place.lat, lon: place.lon, radius: place.radius, marker: null,
+  // the marker and the distance between contour lines belong to the old place
+  const changes = { lat: place.lat, lon: place.lon, radius: place.radius, marker: null, every: "",
     title: place.name.toUpperCase(),
     subtitle: autoSubtitle() };
   Object.assign(state, changes);
@@ -357,7 +453,7 @@ $("search").addEventListener("blur", () => showFound([]));
 let busy = false, printed = null;
 
 function request(quality) {
-  const { marker, layers, ...rest } = state;
+  const { marker, layers, frame: _, finish: __, ...rest } = state;
   return { ...rest, layers: shownLayers(), quality, language, radius: Math.round(state.radius),
            marker_lat: marker?.[0] ?? "", marker_lon: marker?.[1] ?? "" };
 }
@@ -402,6 +498,7 @@ $("create").addEventListener("click", () => {
     $("result").alt = `${state.title} ${state.subtitle}`;
     $("result").hidden = false; $("sheet").style.visibility = "hidden";
     $("create").hidden = true; $("done").hidden = false;
+    if (phone.matches) $("result").scrollIntoView({ block: "center" });
     drawNotes();
     say(`${t("ready")} ${t("readyNote")}`);
   });
@@ -449,6 +546,7 @@ try {
       console.warn(error);
       if (!mapFailed) { mapFailed = true; drawNotes(); }
     },
+    onTile() { if (mapFailed) { mapFailed = false; drawNotes(); } },      // it came after all
   });
   draw();
   translate();
@@ -458,7 +556,7 @@ try {
   console.warn(error);
   map = null; mapFailed = true;
 }
-drawNotes(); loadSki();
+drawNotes(); loadSki(); loadGround();
 $("zoomIn").addEventListener("click", () => map?.zoom(0.5));
 $("zoomOut").addEventListener("click", () => map?.zoom(-0.5));
 new ResizeObserver(() => draw()).observe($("room"));

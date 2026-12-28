@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map poster</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="/designs/notebook/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div id="plate" role="presentation"></div>
+
+<header id="bar">
+  <span id="wordmark" data-t="app"></span>
+  <select id="language" data-t-label="languageLabel"></select>
+</header>
+
+<main>
+  <section id="find">
+    <h1 data-t="heroTitle"></h1>
+    <p class="lead" data-t="heroLead"></p>
+    <div class="search">
+      <label for="search" class="tag" data-t="place"></label>
+      <input type="text" id="search" role="combobox" aria-expanded="false" aria-autocomplete="list"
+             aria-controls="suggestions" spellcheck="false" data-t-placeholder="searchHint">
+      <ul id="suggestions" role="listbox" hidden></ul>
+      <p class="hint" id="searchNote" role="status"></p>
+    </div>
+  </section>
+
+  <form id="controls" autocomplete="off">
+    <div class="column" id="left">
+    <fieldset>
+      <legend data-t="style"></legend>
+      <div class="snaps" id="themes"></div>
+      <details>
+        <summary><span data-t="more"></span></summary>
+        <div id="heights">
+          <div class="sub" data-t="group.Height"></div>
+          <label class="check"><input type="checkbox" id="contours"> <span data-t="contours"></span></label>
+          <div class="every"><label for="every" data-t="every"></label> <select id="every"></select></div>
+          <p class="hint" id="heightNote" role="status"></p>
+        </div>
+        <div id="layers"></div>
+        <div class="sub" data-t="extras"></div>
+        <label class="check"><input type="checkbox" id="coords"> <span data-t="coords"></span></label>
+        <label class="check"><input type="checkbox" id="legend"> <span data-t="legend"></span></label>
+        <label class="check"><input type="checkbox" id="marker"> <span data-t="marker"></span></label>
+        <p class="hint" id="markerHint" data-t="markerHint" hidden></p>
+      </details>
+    </fieldset>
+    </div>
+
+    <div class="column" id="right">
+    <fieldset>
+      <legend data-t="colors"></legend>
+      <div class="swatches" id="palettes"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend data-t="text"></legend>
+      <div class="pair">
+        <div class="field"><label for="title" class="tag" data-t="title"></label>
+          <input type="text" id="title" maxlength="60"></div>
+        <div class="field"><label for="subtitle" class="tag" data-t="subtitle"></label>
+          <input type="text" id="subtitle" maxlength="80"></div>
+      </div>
+      <div role="group" aria-labelledby="fontLabel">
+        <span class="tag" id="fontLabel" data-t="font"></span>
+        <div class="letters" id="fonts"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend data-t="paper"></legend>
+      <div class="sheets">
+        <div class="field"><label for="size" class="tag" data-t="size"></label><select id="size"></select></div>
+        <div class="switch" id="orientations"></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="framing">
+      <legend data-t="frame"></legend>
+      <div class="finish"><span id="finishName"></span>
+        <div role="group" data-t-label="frameColor" id="finishes"></div></div>
+      <div class="kinds" id="frames"></div>
+    </fieldset>
+    </div>
+  </form>
+
+  <div id="desk">
+    <section id="stage">
+      <div id="room">
+        <div id="sheet">
+          <div id="window"><div id="map"></div>
+            <div id="key" hidden></div>
+            <div class="zoom">
+              <button type="button" id="zoomIn" data-t-label="zoomIn">+</button>
+              <button type="button" id="zoomOut" data-t-label="zoomOut">−</button>
+            </div>
+          </div>
+          <div class="line" id="lineTitle"></div>
+          <div id="divider"></div>
+          <div class="line" id="lineSubtitle"></div>
+          <div class="line" id="lineCoords"></div>
+          <div class="line" id="lineCredit"></div>
+        </div>
+        <img id="result" alt="" hidden>
+      </div>
+      <p class="hint" id="mapNote"></p>
+    </section>
+    <div id="actions">
+      <p id="message" role="status"></p>
+      <button type="button" class="main" id="create" data-t="create"></button>
+      <div id="done" hidden>
+        <button type="button" class="main" id="pdf" data-t="downloadPdf"></button>
+        <button type="button" class="main" id="png" data-t="downloadPng"></button>
+        <button type="button" class="plain" id="edit" data-t="edit"></button>
+        <button type="button" class="plain" id="copy" data-t="copy"></button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="snapshots" role="presentation"><i></i><i></i><i></i></div>
+  <div>
+    <h2 data-t="footTitle"></h2>
+    <p data-t="footText"></p>
+    <p class="credit"><span data-t="mapCredit"></span>
+      <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>
+      <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+      <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">© Mapterhorn</a></p>
+  </div>
+</footer>
+</body>
+</html>

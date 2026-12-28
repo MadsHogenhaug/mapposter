@@ -79,6 +79,10 @@ function styleLayers(options, look) {
         : fill(`${name}-${n}`, it.zorder, tiles(part), colors[it.color]));
     }
   }
+  const { color, width, heavy, opacity, zorder } = options.contours;
+  add("contours", zorder, { type: "line", source: "contours", layout: { "line-join": "round" },
+    paint: { "line-color": colors[color], "line-opacity": opacity,
+             "line-width": ["case", ["get", "heavy"], heavy * scale, width * scale] } });
   made.sort((a, b) => a.zorder - b.zorder);
   return [
     { id: "paper", type: "background", paint: { "background-color": colors.background } },
@@ -103,14 +107,14 @@ function insideRing(x, y, ring) {
   return inside;
 }
 
-export function createMap(options, coverage, view, { onMove, onClick, onError }) {
+export function createMap(options, coverage, view, { onMove, onClick, onError, onTile }) {
   const box = document.getElementById("map");
   const covered = coverage.borders.flatMap(rings);
   const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
   const outside = covered.length
     ? { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [world, ...covered] } }
     : EMPTY;
-  let map = null, look = null, detail = 1, radius = view.radius, ski = EMPTY, marker = EMPTY, placing = false;
+  let map = null, look = null, detail = 1, radius = view.radius, ski = EMPTY, contours = EMPTY, marker = EMPTY, placing = false;
 
   const style = () => ({
     version: 8,
@@ -118,6 +122,7 @@ export function createMap(options, coverage, view, { onMove, onClick, onError })
       tiles: { type: "vector", url: TILES },
       outside: { type: "geojson", data: outside },
       ski: { type: "geojson", data: ski },
+      contours: { type: "geojson", data: contours },
       marker: { type: "geojson", data: marker },
     },
     layers: styleLayers(options, look),
@@ -168,7 +173,7 @@ export function createMap(options, coverage, view, { onMove, onClick, onError })
         });
         map.on("click", e => onClick(e.lngLat.lat, e.lngLat.lng));
         let anyTile = false;      // one missing tile is fine, none at all is not
-        map.on("data", e => { if (e.sourceId === "tiles" && e.tile) anyTile = true; });
+        map.on("data", e => { if (!anyTile && e.sourceId === "tiles" && e.tile) { anyTile = true; onTile(); } });
         map.on("error", e => { if (!anyTile) onError(e.error); });
         return;
       }
@@ -216,6 +221,10 @@ export function createMap(options, coverage, view, { onMove, onClick, onError })
           coordinates: [f.geometry.coordinates[0], f.geometry.coordinates.at(-1)] } }));
       ski = { type: "FeatureCollection", features: [...data.features, ...ends] };
       map.getSource("ski")?.setData(ski);
+    },
+    setContours(data) {
+      contours = data;
+      map.getSource("contours")?.setData(data);
     },
     setMarker(at) {
       marker = at ? { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [at[1], at[0]] } } : EMPTY;

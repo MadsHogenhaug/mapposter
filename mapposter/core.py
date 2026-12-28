@@ -7,6 +7,8 @@ from pathlib import Path
 import geopandas as gpd
 
 from . import area as area_mod
+from . import contours as contours_mod
+from . import local_data
 from .layers import LAYERS, PALETTES, THEMES, select_layers
 from .local_data import LocalDataError
 from .overpass import ServersBusy
@@ -59,15 +61,34 @@ def check_marker(marker, frame):
                           "marker")
 
 
+def contours_for(frame, show, step, log):
+    """The contour lines for the frame, or None."""
+    if show == "off":
+        return None
+    try:
+        found = contours_mod.make(local_data.folder(), frame.polygon_wgs84().bounds, show, step)
+    except LocalDataError as e:
+        raise PosterError(str(e), e.code) from e
+    if found is None:
+        if show == "on":
+            raise PosterError("There are no heights for this area, so no contour lines. They need "
+                              "MAPPOSTER_DATA and `osm-pipeline heights`.", "heights")
+        return None
+    if found.shown:
+        log(f"  contour lines every {found.step:g} m ({found.relief:.0f} m from lowest to highest)")
+    return found
+
+
 def make_poster(*, place=None, center=None, radius=None, theme="default", show=(),
                 hide=(), only=None, result=None, pad=0.08, orientation="auto",
                 size="30x40", title=None, subtitle=None, no_coords=False, legend=False,
                 marker=None, font=FALLBACK_FONT, palette="cream", words=None, out=None,
-                preview=False, log=print):
+                contours="auto", contour_step=None, preview=False, log=print):
     """Make one poster. Returns the list of files written.
 
     Give a place, a center (lat, lon), or both. `only` picks exact layers
-    instead of theme/show/hide. `log` receives progress lines.
+    instead of theme/show/hide. `contours` is "auto" (only where the ground rises more than
+    200 m), "on" or "off"; `contour_step` is the metres between lines. `log` receives progress lines.
     """
     if not place and not center:
         raise PosterError("Give a place or a centre point.")
@@ -130,6 +151,7 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
     except (ServersBusy, LocalDataError) as e:
         raise PosterError(str(e), e.code) from e
 
+    heights = contours_for(frame, contours, contour_step, log)
     if not any(len(found) for found in data.values()):
         raise PosterError("Nothing you picked was found in this area. "
                           "Pick more to show, or use a bigger radius.", "nothing")
@@ -139,6 +161,6 @@ def make_poster(*, place=None, center=None, radius=None, theme="default", show=(
     out_base = out or str(Path("out") / (area_mod.slug(texts.title or place or "poster") + suffix))
     files = render(layers, data, frame, texts, out_base, size=size, landscape=landscape,
                    marker=marker, legend=legend, font=font, preview=preview,
-                   palette=palette, words=words)
+                   palette=palette, words=words, contours=heights)
     log("Done: " + "  ".join(files))
     return files

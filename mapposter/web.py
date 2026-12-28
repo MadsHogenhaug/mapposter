@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import shapely
 
-from . import local_data, places
+from . import contours, local_data, places
 from .area import LARGE_FRAME_M, MAX_LAT, MIN_LAT, slug
 from .core import PosterError, make_poster
 from .layers import (
@@ -35,6 +35,7 @@ from .layers import (
 )
 from .render import (
     CREDIT,
+    CREDIT_GAP,
     DIVIDER_AT,
     DIVIDER_HALF,
     FALLBACK_FONT,
@@ -48,12 +49,25 @@ from .render import (
 WEB_DIR = Path(__file__).with_name("web")
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                 ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
-                ".json": "application/json"}
+                ".json": "application/json", ".ttf": "font/ttf", ".jpg": "image/jpeg"}
 # Only these files are served: {address: file}. Listed once, at the start.
 STATIC = {f"/{p.relative_to(WEB_DIR).as_posix()}": p
           for p in sorted(WEB_DIR.rglob("*")) if p.suffix in STATIC_TYPES}
-STATIC["/"] = STATIC.pop("/index.html")
+# The page can have several looks: designs/<name>/index.html is at /<name>.
+DESIGNS = {p.parent.name: p for p in WEB_DIR.glob("designs/*/index.html")}
+for _name, _file in DESIGNS.items():
+    STATIC[f"/{_name}"] = STATIC.pop(f"/designs/{_name}/index.html")
+MAIN_DESIGN = "notebook"                             # the one that opens at the plain address
+STATIC["/"] = STATIC[f"/{MAIN_DESIGN}"]
 STATIC |= {f"/fonts/{file.name}": file for file in FONTS.values()}
+# Frames the page can show around the poster: width in cm and the colours each type comes in.
+# Only for looking at, never printed. A new name needs a text in web/i18n/; frame.js draws them.
+FRAMES = {
+    "wood": {"width": 2.0, "finishes": {"oak": "#c79f6e", "walnut": "#6f4a33", "whitewashed": "#e3d8c6", "blackwood": "#2d2926"}},
+    "metal": {"width": 1.1, "finishes": {"black": "#26272a", "silver": "#b4b8bc", "brass": "#bd9a55", "copper": "#b5775a"}},
+    "painted": {"width": 2.8, "finishes": {"white": "#f3f1ec", "black": "#26272a", "green": "#3f5f4d", "blue": "#2f4c6b"}},
+    "hanger": {"width": 2.0, "finishes": {"oak": "#c79f6e", "walnut": "#6f4a33", "white": "#f3f1ec", "black": "#26272a"}},
+}
 LANGUAGES = {p.stem: json.loads(p.read_text()) for p in sorted((WEB_DIR / "i18n").glob("*.json"))}
 OUT_DIR = Path("out/web")
 
@@ -95,9 +109,11 @@ def options():
         "fallbackFont": FALLBACK_FONT,
         "languages": {code: words["language"] for code, words in LANGUAGES.items()},
         "roads": ROAD_STYLES, "waterways": WATERWAY_WIDTHS,
-        "sizes": SIZES_CM,
+        "sizes": SIZES_CM, "frames": FRAMES,
         "sheet": {"margin": SIDE_MARGIN, "band": TEXT_BAND, "lines": TEXT_LINES,
                   "divider": [DIVIDER_AT, DIVIDER_HALF], "credit": CREDIT},
+        "contours": {**contours.STYLE, "steps": contours.STEPS, "limit": contours.AUTO_RELIEF, "credit": CREDIT_GAP + contours.CREDIT,
+                     "available": bool(contours.files(local_data.folder()))},
         "radius": [MIN_RADIUS, MAX_RADIUS],
         "large": LARGE_FRAME_M,
         "maxOutside": local_data.MAX_OUTSIDE,
@@ -116,15 +132,21 @@ def coverage():
 SKI_TAGS = {"piste:type": "downhill", "aerialway": LIFT_TYPES}
 
 
-def ski(bbox):
-    """Slopes and lifts inside "west,south,east,north", which the background map lacks."""
+def _bbox(text):
+    """"west,south,east,north" -> four numbers."""
     try:
-        west, south, east, north = map(float, bbox.split(","))
+        west, south, east, north = map(float, text.split(","))
     except ValueError:
         raise PosterError("bbox must be west,south,east,north") from None
     if not (-180 <= west < east <= 180 and -90 <= south < north <= 90
             and east - west <= 5 and north - south <= 3):
         raise PosterError("bbox is empty or too big")
+    return west, south, east, north
+
+
+def ski(bbox):
+    """Slopes and lifts inside "west,south,east,north", which the background map lacks."""
+    west, south, east, north = _bbox(bbox)
     features, data = [], local_data.folder()
     if data:
         try:
@@ -140,6 +162,22 @@ def ski(bbox):
                         for level, shape in zip(found["level"], shapes)
                         if shape.geom_type != "Point"]
     return {"type": "FeatureCollection", "features": features}
+
+
+def contour_lines(query):
+    """Contour lines for the live map: the same as the poster will have."""
+    ask = {key: values[0] for key, values in query.items()}
+    found = contours.make(local_data.folder(), _bbox(ask.get("bbox", "")), **contour_args(ask))
+    if found is None:
+        return {"available": False}
+    kinds = {heavy: shapely.set_precision(
+        shapely.MultiLineString([line for kind, line in found.lines if kind == heavy]),
+        0.00001, mode="pointwise") for heavy in (False, True)}
+    return {"available": True, "relief": round(found.relief), "auto": found.auto,
+            "shown": found.shown, "step": found.step, "closest": found.closest,
+            "lines": {"type": "FeatureCollection", "features": [
+                {"type": "Feature", "properties": {"heavy": heavy},
+                 "geometry": json.loads(shapely.to_geojson(shape))} for heavy, shape in kinds.items()]}}
 
 
 def _number(body, key, lo, hi, required=True):
@@ -162,6 +200,11 @@ def _choice(body, key, default, allowed):
     if not isinstance(value, str) or value not in allowed:
         raise PosterError(f"{key} must be one of {', '.join(allowed)}")
     return value
+
+
+def contour_args(body):
+    return {"show": _choice(body, "contours", "auto", contours.SHOW),
+            "step": _number(body, "every", 1, 1000, required=False)}
 
 
 def poster_args(body):
@@ -188,6 +231,8 @@ def poster_args(body):
     font = _choice(body, "font", FALLBACK_FONT, FONTS)
     words = LANGUAGES[_choice(body, "language", "en", LANGUAGES)]
 
+    heights = contour_args(body)
+
     marker = None
     if body.get("marker_lat") not in (None, "") or body.get("marker_lon") not in (None, ""):
         marker = (_number(body, "marker_lat", -90, 90), _number(body, "marker_lon", -180, 180))
@@ -197,6 +242,7 @@ def poster_args(body):
     return dict(center=(lat, lon), radius=radius, only=layers, theme=theme, size=size,
                 orientation=orientation, title=title, subtitle=subtitle,
                 no_coords=not body.get("coords", True), legend=bool(body.get("legend")),
+                contours=heights["show"], contour_step=heights["step"],
                 marker=marker, palette=palette, font=font,
                 words={english: words[f"level.{key}"] for key, english in LEGEND_WORDS.items()},
                 preview=body.get("quality", "preview") != "print")
@@ -288,9 +334,10 @@ class Handler(BaseHTTPRequestHandler):
         path, query = address.path, parse_qs(address.query, keep_blank_values=True)
         if path in STATIC:
             file = STATIC[path]
-            return self._send(200, file.read_bytes(), STATIC_TYPES.get(file.suffix, "font/ttf"))
+            return self._send(200, file.read_bytes(), STATIC_TYPES[file.suffix])
         lookups = {"/api/options": options, "/api/coverage": coverage,
                    "/api/places": lambda: {"places": places.search(query.get("q", [""])[0])},
+                   "/api/contours": lambda: contour_lines(query),
                    "/api/ski": lambda: ski(query.get("bbox", [""])[0])}
         if path in lookups:
             try:

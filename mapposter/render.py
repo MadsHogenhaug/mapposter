@@ -17,8 +17,9 @@ from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 from osmnx._errors import InsufficientResponseError  # noqa: E402
 
+from . import contours as contours_mod  # noqa: E402
 from . import local_data, overpass  # noqa: E402
-from .layers import PALETTES, draw_layer  # noqa: E402
+from .layers import PALETTES, draw_layer, plot_if_any  # noqa: E402
 from .sea import sea_polygons  # noqa: E402
 
 ox.settings.use_cache = True
@@ -51,7 +52,8 @@ TEXT_LINES = {"title": (0.62, 1.75), "subtitle": (0.36, 0.55), "coords": (0.23, 
 DIVIDER_AT, DIVIDER_HALF = 0.47, 0.06     # height in the band; half length, of the short side
 
 # Required on every poster by the map data's licence (ODbL), address included.
-CREDIT = "© OpenStreetMap contributors   ·   openstreetmap.org/copyright"
+CREDIT_GAP = "   ·   "
+CREDIT = f"© OpenStreetMap contributors{CREDIT_GAP}openstreetmap.org/copyright"
 
 
 def layout(size, landscape=False):
@@ -211,7 +213,7 @@ class Texts:
 
 def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
            marker=None, legend=False, font=FALLBACK_FONT, preview=False,
-           palette="cream", words=None):
+           palette="cream", words=None, contours=None):
     """Draw and save the poster. Returns the list of files written.
     `words` translates the legend: {"Easy": "Let", ...}."""
     pal = PALETTES[palette]
@@ -227,6 +229,17 @@ def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
 
     for layer in sorted(layers, key=lambda lyr: lyr.zorder):
         draw_layer(ax, data[layer.name], layer, pal, s)
+
+    credit = CREDIT
+    if contours and contours.lines:
+        look = contours_mod.STYLE
+        lines = gpd.GeoDataFrame({"heavy": [heavy for heavy, _ in contours.lines]},
+                                 geometry=[line for _, line in contours.lines],
+                                 crs="EPSG:4326").to_crs(frame.crs)
+        for heavy, width in ((False, look["width"]), (True, look["heavy"])):
+            plot_if_any(lines[lines["heavy"] == heavy], ax, color=pal[look["color"]],
+                        linewidth=width * s, alpha=look["opacity"], zorder=look["zorder"])
+        credit += CREDIT_GAP + contours_mod.CREDIT
 
     if marker:
         m = gpd.GeoSeries(gpd.points_from_xy([marker[1]], [marker[0]]),
@@ -278,7 +291,7 @@ def render(layers, data, frame, texts, out_base, size="30x40", landscape=False,
     if texts.coords:
         fig.text(0.5, at["coords"], texts.coords, ha="center", va="center",
                  fontsize=points["coords"], color=pal["text_light"])
-    fig.text(0.5, at["credit"], CREDIT, ha="center", va="center",
+    fig.text(0.5, at["credit"], credit, ha="center", va="center",
              fontsize=points["credit"], color=pal["text_light"])
 
     Path(out_base).parent.mkdir(parents=True, exist_ok=True)

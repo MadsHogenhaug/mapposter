@@ -5,6 +5,7 @@ Set MAPPOSTER_DATA to osm-pipeline's data folder. Every country in it is used:
     data/<country>/published/latest.json                   which version is in use
     data/<country>/published/<version>/features.parquet    the shapes
     data/<country>/published/<version>/border.geojson      where the data stops
+    data/<country>/heights/heights.parquet                 the ground's heights (contours.py)
 
 It can also name one country's published folder. The table has a row per shape:
 element, id, a text column per tag name, the shape's bounding box (xmin, ymin, xmax,
@@ -42,6 +43,7 @@ class Country:
     version: str
     path: Path          # features.parquet
     border: object      # shapely shape, longitude/latitude
+    heights: Path       # heights.parquet, for contour lines; may not exist
 
     @property
     def key(self):
@@ -69,7 +71,8 @@ def _country(published):
     except (OSError, shapely.errors.ShapelyError) as e:
         raise LocalDataError(f"{path.parent} has no usable border.geojson. "
                              "Run osm-pipeline again.") from e
-    return Country(published.resolve().parent.name.capitalize(), version, path, border)
+    home = published.resolve().parent
+    return Country(home.name.capitalize(), version, path, border, home / "heights" / "heights.parquet")
 
 
 def countries(data):
